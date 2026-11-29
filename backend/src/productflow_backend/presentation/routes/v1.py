@@ -241,7 +241,12 @@ def get_v1_usage(
 # --------------------------------------------------------------------------- #
 
 
-@admin_router.post("", response_model=ApiKeyResponse, status_code=status.HTTP_201_CREATED)
+@admin_router.post(
+    "",
+    response_model=ApiKeyResponse,
+    status_code=status.HTTP_201_CREATED,
+    response_model_exclude_none=True,
+)
 def create_api_key(
     payload: ApiKeyCreateRequest,
     session: Session = Depends(get_session),
@@ -260,7 +265,7 @@ def create_api_key(
     return ApiKeyResponse(**keys_app.serialize_api_key(issued.record, plaintext=issued.plaintext))
 
 
-@admin_router.get("", response_model=ApiKeyListResponse)
+@admin_router.get("", response_model=ApiKeyListResponse, response_model_exclude_none=True)
 def list_api_keys(
     merchant_id: str,
     session: Session = Depends(get_session),
@@ -271,7 +276,7 @@ def list_api_keys(
     return ApiKeyListResponse(data=[ApiKeyResponse(**keys_app.serialize_api_key(record)) for record in records])
 
 
-@admin_router.delete("/{key_id}", response_model=ApiKeyResponse)
+@admin_router.delete("/{key_id}", response_model=ApiKeyResponse, response_model_exclude_none=True)
 def revoke_api_key(
     key_id: str,
     session: Session = Depends(get_session),

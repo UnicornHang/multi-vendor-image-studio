@@ -154,6 +154,6 @@ def test_api_key_management_endpoints(
     assert revoked.status_code == 200
     assert revoked.json()["revoked"] is True
 
-    denied = client.get("/v1/models", headers={"Authorization": f"Bearer {payload['key']}"})
+    denied = operator_client.get("/v1/models", headers={"Authorization": f"Bearer {payload['key']}"})
     assert denied.status_code == 401
     assert denied.json()["error"]["type"] == "authentication_error"
