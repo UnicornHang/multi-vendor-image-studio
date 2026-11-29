@@ -51,4 +51,10 @@ fi
 export STORAGE_ROOT
 mkdir -p "${STORAGE_ROOT}" "${STORAGE_ROOT}/logs"
 
-exec "$PYTHON_BIN" "$repo_root/scripts/exec_with_pdeathsig.py" "$@"
+# The parent-death signal wrapper is Linux-only: `prctl(PR_SET_PDEATHSIG)` has no counterpart
+# elsewhere, and Python's `os.execvp` on Windows does not carry the standard handles over to the
+# replaced process, which would swallow the command output.
+if [[ "$(uname -s)" == "Linux" ]]; then
+  exec "$PYTHON_BIN" "$repo_root/scripts/exec_with_pdeathsig.py" "$@"
+fi
+exec "$@"

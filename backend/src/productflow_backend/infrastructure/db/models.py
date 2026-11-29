@@ -571,3 +571,9 @@ class ImageGalleryEntry(Base):
 
     asset: Mapped[ImageSessionAsset] = relationship(foreign_keys=[image_session_asset_id])
     round: Mapped[ImageSessionRound | None] = relationship(foreign_keys=[image_session_round_id])
+
+
+# 身份/商家表模型放在文件末尾导入，使新表进入 Base.metadata。
+# identity_models 依赖本模块的 Base/TimestampMixin，末尾导入可避免循环导入死锁。
+from productflow_backend.infrastructure.db import identity_models  # noqa: E402,F401
+

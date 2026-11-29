@@ -2,6 +2,7 @@
 
 这里保存完成或取消的 issue，不再占用 [看板](../README.md)。文件名保持稳定，历史证据不覆写；回归或后续工作新建关联 issue。任务关闭不等于业务组验收通过。归档步骤见看板协议。
 
+| [python-backend-migration-p0-skeleton.md](python-backend-migration-p0-skeleton.md) | 完成 | Python 架构迁移 P0：仓库合并、可运行骨架与 14 项 HTTP 冒烟 |
 | Issue | 关闭结果 | 说明 |
 |---|---|---|
 | [pg-queue-integration.md](pg-queue-integration.md) | 完成 | River 统一队列代码与隔离验收；共享环境未切换 |

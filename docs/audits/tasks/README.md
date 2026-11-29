@@ -35,7 +35,7 @@
 | [eval-production-mine.md](eval-production-mine.md) | Agent 质量 | 证据 | 阻塞 | — | — |
 | [image-eval-pool.md](image-eval-pool.md) | 图片质量 | 证据 | 阻塞 | — | — |
 | [image-quality-comparison.md](image-quality-comparison.md) | 图片质量 | 证据 | 阻塞 | — | — |
-| [python-backend-migration-p0-skeleton.md](python-backend-migration-p0-skeleton.md) | — | 实现 | 完成 | 主代理-python-migration | 2026-11-29T00:00:00+08:00 |
+| [python-backend-migration-p1-identity-vendor.md](python-backend-migration-p1-identity-vendor.md) | — | 实现 | 认领 | 主代理-python-migration | 2026-11-29T00:00:00+08:00 |
 
 ## 职责与适用范围
 
