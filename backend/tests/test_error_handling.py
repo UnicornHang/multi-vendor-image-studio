@@ -70,6 +70,8 @@ def test_legacy_value_error_adapter_is_removed_after_route_migration() -> None:
 
 def test_global_business_error_handler_preserves_detail_shape(configured_env) -> None:  # noqa: ARG001
     app = create_app()
+    # 带类型的业务错误必须有自己的处理器；即使全局还有兜底处理器，
+    # 也不能让它吞掉业务错误的 detail 形状（下面会实际打一次请求验证）。
     assert BusinessError in app.exception_handlers
     assert ValueError not in app.exception_handlers
 

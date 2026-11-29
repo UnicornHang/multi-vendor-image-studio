@@ -183,6 +183,7 @@ def record_usage(
                 session.add(record)
             else:
                 record.value = json.dumps(bucket.to_dict(), ensure_ascii=False)
+            _prune_old_days(session, resolved_merchant_id, day)
             session.commit()
         except SQLAlchemyError as exc:
             session.rollback()

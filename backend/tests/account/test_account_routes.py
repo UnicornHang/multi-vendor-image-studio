@@ -195,6 +195,15 @@ def test_account_sessions_support_cursor_pagination(client: TestClient, app) -> 
     assert second["next_cursor"] is None
 
 
+def test_invalid_session_cursor_is_rejected(client: TestClient) -> None:
+    bootstrap(client)
+
+    response = client.get("/api/account/sessions", params={"after": "not-a-valid-cursor"})
+
+    assert response.status_code == 400, response.text
+    assert response.json()["detail"] == "会话列表游标无效"
+
+
 def test_account_session_can_be_revoked(client: TestClient, app) -> None:
     bootstrap(client)
     other_device = TestClient(app)

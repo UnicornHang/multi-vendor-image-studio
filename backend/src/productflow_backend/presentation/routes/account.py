@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.orm import Session
 
 from productflow_backend.application.identity.auth import (
+    AccountProfileData,
     AuthError,
     change_password,
     load_account_profile,
@@ -46,7 +47,7 @@ from productflow_backend.presentation.session import clear_session
 router = APIRouter(prefix="/api/account", tags=["account"])
 
 
-def _profile_response(profile) -> AccountProfileResponse:
+def _profile_response(profile: AccountProfileData) -> AccountProfileResponse:
     return AccountProfileResponse(
         user=SessionUserView(
             id=profile.user_id,
@@ -67,7 +68,7 @@ def _profile_response(profile) -> AccountProfileResponse:
     )
 
 
-def _merchant_response(profile) -> SessionMerchantView:
+def _merchant_response(profile: AccountProfileData) -> SessionMerchantView:
     if not profile.merchant_id:
         # 没有自有商家时按跨商家访问处理：统一 404，不泄露账号归属状态。
         raise NotFoundError(CROSS_MERCHANT_DETAIL)

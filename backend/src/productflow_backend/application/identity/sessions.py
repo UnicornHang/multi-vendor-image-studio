@@ -303,6 +303,7 @@ __all__ = [
     "SESSION_TTL",
     "AccountSessionPage",
     "AccountSessionView",
+    "InvalidSessionCursor",
     "Principal",
     "issue_session",
     "list_account_sessions",

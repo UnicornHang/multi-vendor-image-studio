@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from fastapi.testclient import TestClient
 
 from productflow_backend.infrastructure.image.vendor import list_model_entries
@@ -71,3 +72,41 @@ def test_models_unknown_path_uses_openai_envelope(client: TestClient, auth_heade
 
     assert response.status_code == 404
     assert "error" in response.json()
+
+
+def test_models_method_not_allowed_uses_openai_envelope(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    assert_openai_error,
+) -> None:
+    response = client.post("/v1/models", headers=auth_headers)
+
+    assert response.status_code == 405
+    assert_openai_error(response.json(), status_code=405, error_type="invalid_request_error")
+
+
+def test_unexpected_error_inside_v1_returns_openai_500(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    assert_openai_error,
+) -> None:
+    """端点内部兜底：意外异常收敛成 OpenAI 500 信封，且不注册全局 catch-all 处理器。"""
+
+    def _boom() -> list[dict]:
+        raise RuntimeError("内部实现炸了：不该出现在对外响应里")
+
+    monkeypatch.setattr("productflow_backend.presentation.routes.v1.list_models", _boom)
+
+    response = client.get("/v1/models", headers=auth_headers)
+
+    assert response.status_code == 500
+    assert_openai_error(response.json(), status_code=500, error_type="server_error", code="server_error")
+
+
+def test_app_does_not_register_catch_all_exception_handler(client: TestClient) -> None:
+    """仓库合同：不注册 catch-all 的 ``Exception`` 处理器（会改动全局兜底语义）。"""
+
+    app = client.app
+    assert Exception not in app.exception_handlers
+    assert ValueError not in app.exception_handlers

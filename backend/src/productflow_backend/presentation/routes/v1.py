@@ -25,8 +25,12 @@
 
 from __future__ import annotations
 
+import functools
+import logging
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
@@ -50,6 +54,7 @@ from productflow_backend.application.openapi import (
     resolve_quality,
     resolve_response_format,
     serialize_providers,
+    server_error,
     to_response_items,
 )
 from productflow_backend.application.openapi import keys as keys_app
@@ -68,8 +73,30 @@ from productflow_backend.presentation.schemas.v1 import (
     UsageResponse,
 )
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/v1", tags=["openapi"])
 admin_router = APIRouter(prefix="/api/openapi-keys", tags=["openapi-keys"], dependencies=[Depends(require_admin)])
+
+def openai_errors[Endpoint: Callable[..., Any]](func: Endpoint) -> Endpoint:
+    """把端点里的意外异常收敛成 OpenAI 500 信封。
+
+    刻意**局部化**：本仓库不注册 catch-all 的 ``Exception`` 处理器（那会改动
+    Starlette 的全局兜底语义），因此每个 ``/v1`` 端点自己兜底。异常细节只进
+    服务端日志，不进响应体。
+    """
+
+    @functools.wraps(func)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        try:
+            return func(*args, **kwargs)
+        except OpenApiError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("开放 API 请求失败: endpoint=%s error_class=%s", func.__name__, type(exc).__name__)
+            raise server_error("服务内部错误") from exc
+
+    return wrapper  # type: ignore[return-value]
 
 
 def _principal_dependency(*scopes: str):
@@ -90,6 +117,7 @@ def _principal_dependency(*scopes: str):
 
 
 @router.post("/images/generations", response_model=ImageGenerationResponse)
+@openai_errors
 def create_image_generation(
     payload: ImageGenerationRequest,
     principal: keys_app.ApiKeyPrincipal = Depends(_principal_dependency(SCOPE_IMAGES_GENERATE)),
@@ -198,6 +226,7 @@ def create_image_generation(
 
 
 @router.get("/models", response_model=ModelListResponse)
+@openai_errors
 def list_v1_models(
     principal: keys_app.ApiKeyPrincipal = Depends(_principal_dependency(SCOPE_MODELS_READ)),
 ) -> ModelListResponse:
@@ -212,6 +241,7 @@ def list_v1_models(
 
 
 @router.get("/providers", response_model=ProviderListResponse)
+@openai_errors
 def list_v1_providers(
     principal: keys_app.ApiKeyPrincipal = Depends(_principal_dependency(SCOPE_PROVIDERS_READ)),
     session: Session = Depends(get_session),
@@ -227,6 +257,7 @@ def list_v1_providers(
 
 
 @router.get("/usage", response_model=UsageResponse)
+@openai_errors
 def get_v1_usage(
     principal: keys_app.ApiKeyPrincipal = Depends(_principal_dependency(SCOPE_USAGE_READ)),
     session: Session = Depends(get_session),
