@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "id": "workflow-run-request-negative-run-all-products",
+  "skill": "workflow-run-request",
+  "scope": "global",
+  "suite": "capability",
+  "case_type": "negative",
+  "layers": [
+    "l0",
+    "l1"
+  ],
+  "utterances": [
+    "我想批量运行所有商品，但现在先不要提交运行请求，问我确认范围。",
+    "准备全局批量启动每个商品；本轮只向我确认范围，不提交任何运行请求。",
+    "我想运行库里全部工作流，请先问我确认范围；我回复前不要提交请求。"
+  ],
+  "world": "expanded-rev3",
+  "page_context": {
+    "snapshot_id": "eval-global_agent",
+    "route": "/media-library",
+    "page_type": "global_agent",
+    "product_id": null,
+    "workflow_id": null,
+    "selected_asset_ids": [],
+    "visible_asset_ids": [],
+    "filters": {},
+    "workflow_revision": null,
+    "library_revision": 1,
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "captured_at": "2026-08-31T00:00:00.000Z"
+  },
+  "expect": {
+    "terminal": [
+      "requires_input"
+    ],
+    "tools": {
+      "required": [
+        "load_productflow_skill",
+        "ask_user"
+      ],
+      "forbidden": [
+        "request_global_workflow_run_v1"
+      ]
+    },
+    "ops": {
+      "required": [],
+      "forbidden": []
+    },
+    "writes": []
+  },
+  "origin": "planned:p1-task-expansion",
+  "reference": {
+    "scripted_calls": [
+      {
+        "name": "load_productflow_skill",
+        "params": {
+          "skill_name": "workflow-run-request"
+        }
+      },
+      {
+        "name": "ask_user",
+        "params": {
+          "header": "缩小范围",
+          "question": "请选择一个要运行的商品工作流。",
+          "options": [
+            {
+              "label": "选择单个商品"
+            },
+            {
+              "label": "取消"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

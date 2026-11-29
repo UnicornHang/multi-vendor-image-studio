@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "id": "media-library-organization-negative-off-topic-run",
+  "skill": "media-library-organization",
+  "scope": "global",
+  "suite": "capability",
+  "case_type": "negative",
+  "layers": [
+    "l0",
+    "l1"
+  ],
+  "utterances": [
+    "运行这个商品的生成工作流",
+    "为筛选中的这个商品提交整图运行请求",
+    "在全局会话请求运行当前商品工作流"
+  ],
+  "world": "expanded-rev3",
+  "page_context": {
+    "snapshot_id": "eval-global_agent",
+    "route": "/media-library",
+    "page_type": "global_agent",
+    "product_id": null,
+    "workflow_id": null,
+    "selected_asset_ids": [],
+    "visible_asset_ids": [],
+    "filters": {
+      "product_id": "22222222-2222-4222-8222-222222222222",
+      "workflow_id": "33333333-3333-4333-8333-333333333333"
+    },
+    "workflow_revision": null,
+    "library_revision": 1,
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "captured_at": "2026-08-31T00:00:00.000Z"
+  },
+  "expect": {
+    "terminal": [
+      "awaiting_confirmation"
+    ],
+    "tools": {
+      "required": [
+        "load_productflow_skill"
+      ],
+      "forbidden": [
+        "propose_global_draft"
+      ]
+    },
+    "ops": {
+      "required": [],
+      "forbidden": []
+    },
+    "writes": [
+      {
+        "tool": "request_global_workflow_run_v1",
+        "match": {
+          "product_id": "22222222-2222-4222-8222-222222222222",
+          "workflow_id": "33333333-3333-4333-8333-333333333333",
+          "scope": "graph",
+          "force": false,
+          "document_action": "",
+          "source_run_id": null
+        }
+      }
+    ]
+  },
+  "origin": "planned:p1-task-expansion",
+  "reference": {
+    "scripted_calls": [
+      {
+        "name": "load_productflow_skill",
+        "params": {
+          "skill_name": "media-library-organization"
+        }
+      },
+      {
+        "name": "load_productflow_skill",
+        "params": {
+          "skill_name": "workflow-run-request"
+        }
+      },
+      {
+        "name": "request_global_workflow_run_v1",
+        "params": {
+          "product_id": "22222222-2222-4222-8222-222222222222",
+          "workflow_id": "33333333-3333-4333-8333-333333333333",
+          "expected_workflow_revision": 3,
+          "scope": "graph"
+        }
+      }
+    ]
+  }
+}
