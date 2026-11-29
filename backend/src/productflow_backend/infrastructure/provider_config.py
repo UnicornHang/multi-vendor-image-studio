@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -16,21 +17,26 @@ TEXT_PURPOSE = "text"
 IMAGE_PURPOSE = "image"
 PROVIDER_TYPE_OPENAI_COMPATIBLE = "openai_compatible"
 PROVIDER_TYPE_GOOGLE_GEMINI = "google_gemini"
-PROVIDER_TYPES = {PROVIDER_TYPE_OPENAI_COMPATIBLE, PROVIDER_TYPE_GOOGLE_GEMINI}
+# 九厂商适配层：走 vendor profile 的图片供应商档案
+PROVIDER_TYPE_VENDOR = "vendor"
+PROVIDER_TYPES = {PROVIDER_TYPE_OPENAI_COMPATIBLE, PROVIDER_TYPE_GOOGLE_GEMINI, PROVIDER_TYPE_VENDOR}
 
 TEXT_PROVIDER_KINDS = {"mock", "openai"}
-IMAGE_PROVIDER_KINDS = {"mock", "openai_responses", "openai_images", "google_gemini_image"}
+IMAGE_PROVIDER_KINDS = {"mock", "openai_responses", "openai_images", "google_gemini_image", "vendor"}
 REAL_IMAGE_PROVIDER_KINDS = IMAGE_PROVIDER_KINDS - {"mock"}
 PROVIDER_PURPOSES = {TEXT_PURPOSE, IMAGE_PURPOSE}
 CAPABILITY_TEXT_RESPONSES = "text_responses"
 CAPABILITY_IMAGE_RESPONSES = "image_responses"
 CAPABILITY_IMAGE_IMAGES = "image_images"
 CAPABILITY_IMAGE_GOOGLE_GEMINI = "image_google_gemini"
+# 九厂商适配层能力：由 vendor profile 的 mode 动态校验实际支持项
+CAPABILITY_IMAGE_VENDOR = "image_vendor"
 PROVIDER_CAPABILITIES = {
     CAPABILITY_TEXT_RESPONSES,
     CAPABILITY_IMAGE_RESPONSES,
     CAPABILITY_IMAGE_IMAGES,
     CAPABILITY_IMAGE_GOOGLE_GEMINI,
+    CAPABILITY_IMAGE_VENDOR,
 }
 UNSET_PROVIDER_FIELD = object()
 
@@ -62,7 +68,7 @@ class ResolvedTextProviderConfig:
 
 @dataclass(frozen=True, slots=True)
 class ResolvedImageProviderConfig:
-    provider_kind: Literal["mock", "openai_responses", "openai_images", "google_gemini_image"]
+    provider_kind: Literal["mock", "openai_responses", "openai_images", "google_gemini_image", "vendor"]
     model: str
     provider_profile_id: str | None = None
     api_key: str | None = None
@@ -72,6 +78,22 @@ class ResolvedImageProviderConfig:
     responses_background_enabled: bool = False
     gemini_api_version: str = "v1beta"
     gemini_output_mime_type: str | None = None
+    # 九厂商适配层通道配置（provider_kind == "vendor" 时生效，其余 kind 保持为 None）
+    vendor_provider_id: str | None = None
+    vendor_mode_id: str | None = None
+    vendor_path: str | None = None
+    vendor_auth_header: str | None = None
+    vendor_auth_prefix: str | None = None
+    vendor_body_template: str | None = None
+    vendor_resp_path: str | None = None
+    vendor_extra_json: str | None = None
+    vendor_aspect: str | None = None
+    vendor_resolution: str | None = None
+    vendor_quality: str | None = None
+    vendor_seed: str | None = None
+    vendor_count: int = 1
+    vendor_channel_enabled: bool = True
+    vendor_channel_priority: int = 100
 
 
 def ensure_provider_config_bootstrapped(session: Session | None = None) -> None:
@@ -184,6 +206,7 @@ def create_provider_profile(
     provider_type = _normalize_provider_type(provider_type)
     normalized_capabilities = _dedupe_ordered(capabilities)
     _validate_capabilities_for_provider_type(normalized_capabilities, provider_type=provider_type)
+    normalized_config = _normalize_profile_config(provider_type=provider_type, config=config)
     normalized_base_url = _normalize_optional_text(base_url)
     _validate_provider_profile_connection(provider_type=provider_type, base_url=normalized_base_url)
     normalized_name = _normalize_required_text(name, "供应商名称")
@@ -194,7 +217,7 @@ def create_provider_profile(
         api_key=_normalize_optional_text(api_key),
         capabilities_json=normalized_capabilities,
         default_models_json=default_models or {},
-        config_json=config or {},
+        config_json=normalized_config,
         enabled=enabled,
     )
     session.add(profile)
@@ -249,7 +272,7 @@ def update_provider_profile(
     if default_models is not None:
         profile.default_models_json = default_models
     if config is not None:
-        profile.config_json = config
+        profile.config_json = _normalize_profile_config(provider_type=next_provider_type, config=config)
     if enabled is not None:
         profile.enabled = enabled
     session.commit()
@@ -419,6 +442,10 @@ def resolve_image_provider_config() -> ResolvedImageProviderConfig:
                 provider_kind="mock",
                 model=_require_text_value(binding.model_settings_json, "model", "图片模型未配置"),
             )
+        if kind == "vendor":
+            profile = _require_active_profile(binding)
+            _require_capability(profile, CAPABILITY_IMAGE_VENDOR)
+            return _resolve_vendor_image_config(binding, profile)
         if kind not in {"openai_responses", "openai_images", "google_gemini_image"}:
             raise RuntimeError(f"暂不支持的图片 provider: {kind}")
         profile = _require_active_profile(binding)
@@ -468,6 +495,62 @@ def _provider_config_exists(session: Session) -> bool:
     return bool(
         session.scalar(select(ProviderProfile.id).limit(1))
         or session.scalar(select(ProviderBinding.id).limit(1))
+    )
+
+
+def _resolve_vendor_image_config(
+    binding: ProviderBinding,
+    profile: ProviderProfile,
+) -> ResolvedImageProviderConfig:
+    """把 vendor 通道配置摊平成一个解析后的图片供应商配置。
+
+    字段落点：
+
+    - ``ProviderProfile.config_json``（连接级）：path / auth_header / auth_prefix /
+      body_template / resp_path
+    - ``ProviderBinding.model_settings_json``（选择级）：model / vendor_provider_id /
+      vendor_mode_id / aspect / resolution / quality / seed / n
+    - ``ProviderBinding.config_json``（运行级）：extra_json / enabled / priority
+    """
+    model_settings = binding.model_settings_json or {}
+    profile_config = profile.config_json or {}
+    binding_config = binding.config_json or {}
+    vendor_provider_id = _optional_str(model_settings.get("vendor_provider_id"))
+    vendor_mode_id = _optional_str(model_settings.get("vendor_mode_id"))
+    if not vendor_provider_id or not vendor_mode_id:
+        raise RuntimeError("九厂商图片通道缺少厂商或模式标识")
+    count = model_settings.get("n")
+    try:
+        vendor_count = int(count) if count is not None else 1
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError("九厂商图片通道的张数配置无效") from exc
+    return ResolvedImageProviderConfig(
+        provider_kind="vendor",
+        model=_optional_str(model_settings.get("model")) or "",
+        provider_profile_id=profile.id,
+        api_key=profile.api_key,
+        base_url=profile.base_url,
+        vendor_provider_id=vendor_provider_id,
+        vendor_mode_id=vendor_mode_id,
+        vendor_path=_optional_str(profile_config.get("path")),
+        vendor_auth_header=_optional_str(profile_config.get("auth_header")),
+        vendor_auth_prefix=(
+            profile_config.get("auth_prefix")
+            if profile_config.get("auth_prefix") is not None
+            else None
+        ),
+        vendor_body_template=_optional_str(profile_config.get("body_template")),
+        vendor_resp_path=_optional_str(profile_config.get("resp_path")),
+        vendor_extra_json=_optional_str(binding_config.get("extra_json")),
+        vendor_aspect=_optional_str(model_settings.get("aspect")),
+        vendor_resolution=_optional_str(model_settings.get("resolution")),
+        vendor_quality=_optional_str(model_settings.get("quality")),
+        vendor_seed=(
+            str(model_settings.get("seed")) if model_settings.get("seed") is not None else None
+        ),
+        vendor_count=max(1, vendor_count),
+        vendor_channel_enabled=_optional_bool(binding_config.get("enabled"), default=True),
+        vendor_channel_priority=_optional_int(binding_config.get("priority"), default=100),
     )
 
 
@@ -619,6 +702,8 @@ def _capability_for_kind(provider_kind: str) -> str:
         return CAPABILITY_IMAGE_IMAGES
     if provider_kind == "google_gemini_image":
         return CAPABILITY_IMAGE_GOOGLE_GEMINI
+    if provider_kind == "vendor":
+        return CAPABILITY_IMAGE_VENDOR
     raise ValueError("供应商接口类型不支持真实供应商档案")
 
 
@@ -639,6 +724,16 @@ def _validate_binding_runtime_config(
         _require_text_value(normalized_settings, "brief_model", "文案商品理解模型未配置", exc_type=ValueError)
         _require_text_value(normalized_settings, "copy_model", "文案生成模型未配置", exc_type=ValueError)
         return
+    if provider_kind == "vendor":
+        # 九厂商通道：model 可留空（回落到 mode 默认模型），但必须指定厂商与模式
+        vendor_provider_id = _require_text_value(
+            model_settings, "vendor_provider_id", "九厂商图片通道缺少厂商标识", exc_type=ValueError
+        )
+        vendor_mode_id = _require_text_value(
+            model_settings, "vendor_mode_id", "九厂商图片通道缺少模式标识", exc_type=ValueError
+        )
+        _validate_vendor_mode_selection(vendor_provider_id, vendor_mode_id)
+        return
     _require_text_value(model_settings, "model", "图片模型未配置", exc_type=ValueError)
     if provider_kind == "openai_responses":
         _require_bool_value(
@@ -651,6 +746,14 @@ def _validate_binding_runtime_config(
         gemini_api_version = _optional_str(config.get("gemini_api_version")) or "v1beta"
         if gemini_api_version not in {"v1", "v1beta"}:
             raise ValueError("Gemini API 版本必须是 v1 或 v1beta")
+
+
+def _validate_vendor_mode_selection(vendor_provider_id: str, vendor_mode_id: str) -> None:
+    """校验厂商 / 模式组合存在（能力声明按 mode 的实际支持动态校验）。"""
+    from productflow_backend.infrastructure.image.vendor import get_mode
+
+    if get_mode(vendor_provider_id, vendor_mode_id) is None:
+        raise ValueError(f"未知的九厂商图片模式：{vendor_provider_id}/{vendor_mode_id}")
 
 
 def _normalize_binding_model_settings(*, purpose: str, model_settings: dict[str, Any]) -> dict[str, Any]:
@@ -702,7 +805,26 @@ def _normalize_binding_config(*, purpose: str, provider_kind: str, config: dict[
             }.items()
             if value is not None
         }
+    if provider_kind == "vendor":
+        return {
+            key: value
+            for key, value in {
+                "extra_json": _optional_str(config.get("extra_json")),
+                "enabled": _optional_bool(config.get("enabled"), default=True),
+                "priority": _optional_int(config.get("priority"), default=100),
+            }.items()
+            if value is not None
+        }
     return {}
+
+
+def _optional_int(value: Any, *, default: int) -> int:
+    if value is None or value == "":
+        return default
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
 
 
 def _require_text_value(
@@ -749,14 +871,57 @@ def _normalize_provider_type(provider_type: str) -> str:
     return normalized
 
 
+def _normalize_profile_config(*, provider_type: str, config: dict[str, Any] | None) -> dict[str, Any]:
+    """档案级配置归一化：只有九厂商档案有专属字段，其余类型原样保留。"""
+    if provider_type != PROVIDER_TYPE_VENDOR:
+        return dict(config or {})
+    return _normalize_vendor_profile_config(config or {})
+
+
+def _normalize_vendor_profile_config(config: dict[str, Any]) -> dict[str, Any]:
+    """九厂商档案的连接级配置。
+
+    path / auth_header / auth_prefix / body_template / resp_path
+    均为 mode 默认值的可选覆盖项。
+    """
+    normalized: dict[str, Any] = {}
+    path = _optional_str(config.get("path"))
+    if path is not None:
+        if not path.startswith("/"):
+            raise ValueError("九厂商图片通道路径必须以 / 开头")
+        normalized["path"] = path
+    auth_header = _optional_str(config.get("auth_header"))
+    if auth_header is not None:
+        normalized["auth_header"] = auth_header
+    if config.get("auth_prefix") is not None:
+        normalized["auth_prefix"] = str(config.get("auth_prefix"))
+    body_template = _optional_str(config.get("body_template"))
+    if body_template is not None:
+        try:
+            json.loads(body_template)
+        except json.JSONDecodeError as exc:
+            raise ValueError("九厂商图片通道请求体模板不是合法 JSON") from exc
+        normalized["body_template"] = body_template
+    resp_path = _optional_str(config.get("resp_path"))
+    if resp_path is not None:
+        normalized["resp_path"] = resp_path
+    return normalized
+
+
 def _validate_profile_type_supports_capability(provider_type: str, capability: str) -> None:
     if provider_type == PROVIDER_TYPE_GOOGLE_GEMINI:
         if capability != CAPABILITY_IMAGE_GOOGLE_GEMINI:
             raise ValueError("Google Gemini 供应商档案只支持 Gemini 图片能力")
         return
+    if provider_type == PROVIDER_TYPE_VENDOR:
+        if capability != CAPABILITY_IMAGE_VENDOR:
+            raise ValueError("九厂商供应商档案只支持九厂商图片能力")
+        return
     if provider_type == PROVIDER_TYPE_OPENAI_COMPATIBLE:
         if capability == CAPABILITY_IMAGE_GOOGLE_GEMINI:
             raise ValueError("OpenAI 兼容供应商档案不支持 Gemini 图片能力")
+        if capability == CAPABILITY_IMAGE_VENDOR:
+            raise ValueError("OpenAI 兼容供应商档案不支持九厂商图片能力")
         return
     raise ValueError("供应商类型不支持")
 

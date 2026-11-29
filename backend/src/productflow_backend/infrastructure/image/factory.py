@@ -5,6 +5,7 @@ from productflow_backend.infrastructure.image.gemini_provider import GoogleGemin
 from productflow_backend.infrastructure.image.images_provider import OpenAIImagesImageProvider
 from productflow_backend.infrastructure.image.mock_provider import MockImageProvider
 from productflow_backend.infrastructure.image.responses_provider import OpenAIResponsesImageProvider
+from productflow_backend.infrastructure.image.vendor_provider import VendorImageProvider
 from productflow_backend.infrastructure.provider_config import resolve_image_provider_config
 
 
@@ -19,4 +20,6 @@ def get_image_provider() -> ImageProvider:
         return OpenAIImagesImageProvider(provider_config)
     if provider_config.provider_kind == "google_gemini_image":
         return GoogleGeminiImageProvider(provider_config)
+    if provider_config.provider_kind == "vendor":
+        return VendorImageProvider(provider_config)
     raise RuntimeError(f"暂不支持的图片 provider: {provider_config.provider_kind}")

@@ -89,3 +89,23 @@
 - 交付定位：随本任务提交
 - 审核者 / 结论（自审须注明）：待填
 - Issue 结果 / 业务门槛结果 / 剩余缺口：待填
+
+### 适配层移植的等价性比对（2026-11-29）
+
+在 Node v22 下运行归档的 JavaScript 实现，与 Python 移植逐案 diff：
+
+| 维度 | 案例数 | 结果 |
+|---|---|---|
+| build 请求体 | 70 | 逐字节一致 |
+| extract 响应解析 | 630 | 逐字节一致 |
+| 能力矩阵行 | 61 | 一致 |
+| resolve_path | 17 | 一致 |
+| 分辨率换算 | 90 | 一致 |
+| 模型注册表条目 | 21 | 一致（9 厂商 / 10 模式 / 21 模型，`created == 1735689600`） |
+| 37 点契约审计 | 37 | 37/37 通过 |
+
+两处刻意偏差：
+
+1. **能力矩阵的 quality / response_format 返回取值而非文案**。归档 JS 的 `registry.js` 用 `q[1]` / `r[1]`，而选项数组约定是 `[取值, 文案]`。实测 Node 输出 `siliconflow` 的 `caps.quality` 为 `["low","medium","high","standard（DALL·E 3）","hd（DALL·E 3）"]`，其中 `"standard（DALL·E 3）"` 是文案；归档 `/v1` 端点用 `caps.quality.includes(body.quality)` 校验，因此 `quality="standard"` 会被误拒。Python 移植改用 `option[0]`，与同函数的 `negative_mode` 用法一致，也与 `agent.js` 的约束渲染一致。这修掉了归档实现的一个潜在缺陷。
+2. **畸形响应不抛异常**。归档 JS 抛 `TypeError`（例如 `data` 不是数组），Python 返回空列表，保持「输出一律是 `[{src, type}]`」的契约。
+

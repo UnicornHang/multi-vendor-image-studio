@@ -18,6 +18,8 @@ from sqlalchemy.orm import Session
 from productflow_backend.domain.errors import NotFoundError
 from productflow_backend.infrastructure.db.identity_models import (
     MembershipStatus,
+    Merchant,
+    MerchantMember,
     MerchantRole,
     MerchantStatus,
     User,
@@ -194,8 +196,6 @@ def _clean(value: str | None) -> str:
 def _membership_for(session: Session, user_id: str | None, merchant_id: str | None) -> Membership | None:
     """读取 (merchant_id, user_id) 的成员行；不存在或状态无效返回 ``None``。"""
 
-    from productflow_backend.infrastructure.db.identity_models import MerchantMember
-
     resolved_user_id = _clean(user_id)
     resolved_merchant_id = _clean(merchant_id)
     if not resolved_user_id or not resolved_merchant_id:
@@ -281,8 +281,6 @@ def is_operator(context: IdentityContext) -> bool:
 
 def merchant_status(context: IdentityContext, merchant_id: str) -> MerchantStatus | None:
     """读取商家状态；商家不存在返回 ``None``。"""
-
-    from productflow_backend.infrastructure.db.identity_models import Merchant
 
     resolved_merchant_id = _clean(merchant_id)
     if not resolved_merchant_id:

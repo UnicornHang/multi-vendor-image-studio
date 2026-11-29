@@ -3,10 +3,20 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from starlette.exception_handlers import http_exception_handler
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from productflow_backend.application.openapi import (
+    ERROR_TYPE_AUTHENTICATION,
+    ERROR_TYPE_INVALID_REQUEST,
+    ERROR_TYPE_PERMISSION,
+    ERROR_TYPE_SERVER,
+    OpenApiError,
+)
 from productflow_backend.config import get_settings
 from productflow_backend.infrastructure.logging import (
     cleanup_old_logs,
@@ -23,7 +33,10 @@ from productflow_backend.infrastructure.queue import (
     recover_unfinished_image_session_generation_tasks,
     recover_unfinished_workflow_runs,
 )
-from productflow_backend.presentation.errors import register_exception_handlers
+from productflow_backend.presentation.errors import (
+    register_exception_handlers,
+    request_validation_exception_handler,
+)
 from productflow_backend.presentation.routes.auth import router as auth_router
 from productflow_backend.presentation.routes.gallery import router as gallery_router
 from productflow_backend.presentation.routes.generation_queue import router as generation_queue_router
@@ -31,9 +44,14 @@ from productflow_backend.presentation.routes.image_sessions import router as ima
 from productflow_backend.presentation.routes.product_workflows import router as product_workflows_router
 from productflow_backend.presentation.routes.products import router as products_router
 from productflow_backend.presentation.routes.settings import router as settings_router
+from productflow_backend.presentation.routes.v1 import admin_router as openapi_keys_router
+from productflow_backend.presentation.routes.v1 import router as v1_router
 from productflow_backend.presentation.session import ClockStableSessionMiddleware
 
 REQUEST_ID_HEADER = b"x-request-id"
+
+#: 开放 API 的路径前缀：这些路径上的错误一律使用 OpenAI 信封。
+OPENAPI_PATH_PREFIX = "/v1"
 
 
 def create_app() -> FastAPI:
@@ -52,6 +70,9 @@ def create_app() -> FastAPI:
 
     app = FastAPI(title="ProductFlow API", version="0.1.0", lifespan=lifespan)
     register_exception_handlers(app)
+    app.add_exception_handler(OpenApiError, openapi_error_exception_handler)
+    app.add_exception_handler(RequestValidationError, openapi_aware_validation_exception_handler)
+    app.add_exception_handler(HTTPException, openapi_aware_http_exception_handler)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -78,7 +99,59 @@ def create_app() -> FastAPI:
     app.include_router(product_workflows_router)
     app.include_router(image_sessions_router)
     app.include_router(settings_router)
+    app.include_router(v1_router)
+    app.include_router(openapi_keys_router)
     return app
+
+
+async def openapi_error_exception_handler(_: Request, exc: OpenApiError) -> JSONResponse:
+    """开放 API 的错误信封：``{"error": {"message", "type", "code"}}``。"""
+
+    return JSONResponse(status_code=exc.status_code, content=exc.to_body())
+
+
+async def openapi_aware_validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+    """``/v1/*`` 上的请求体校验失败也要用 OpenAI 信封；其它路径沿用内部格式。"""
+
+    if not request.url.path.startswith(OPENAPI_PATH_PREFIX):
+        return await request_validation_exception_handler(request, exc)
+    first = exc.errors()[0] if exc.errors() else {}
+    field = ".".join(str(part) for part in first.get("loc", ()) if part not in {"body", "query", "path"})
+    message = str(first.get("msg", "请求参数不合法")).removeprefix("Value error, ")
+    body = {
+        "error": {
+            "message": f"{field}：{message}" if field else message,
+            "type": ERROR_TYPE_INVALID_REQUEST,
+            "code": "invalid_request",
+        }
+    }
+    return JSONResponse(status_code=400, content=body)
+
+
+async def openapi_aware_http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
+    """``/v1/*`` 上的 HTTP 异常也要用 OpenAI 信封；其它路径沿用内部格式。"""
+
+    if not request.url.path.startswith(OPENAPI_PATH_PREFIX):
+        return await http_exception_handler(request, exc)
+    status_code = int(exc.status_code)
+    if status_code == 401:
+        error_type = ERROR_TYPE_AUTHENTICATION
+        code = "invalid_api_key"
+    elif status_code == 403:
+        error_type = ERROR_TYPE_PERMISSION
+        code = "permission_denied"
+    elif status_code == 404:
+        error_type = ERROR_TYPE_INVALID_REQUEST
+        code = "not_found"
+    elif status_code >= 500:
+        error_type = ERROR_TYPE_SERVER
+        code = "server_error"
+    else:
+        error_type = ERROR_TYPE_INVALID_REQUEST
+        code = "invalid_request"
+    message = str(exc.detail) if exc.detail else "请求无法处理"
+    body = {"error": {"message": message, "type": error_type, "code": code}}
+    return JSONResponse(status_code=status_code, content=body)
 
 
 class RequestIdMiddleware:
