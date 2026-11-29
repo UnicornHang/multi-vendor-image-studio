@@ -7,16 +7,21 @@
 from __future__ import annotations
 
 import base64
+import json
 from io import BytesIO
 
 import pytest
 from fastapi.testclient import TestClient
+from itsdangerous import TimestampSigner
 from PIL import Image
 
+from productflow_backend.application.identity.sessions import issue_session
 from productflow_backend.application.openapi import ALL_SCOPES
 from productflow_backend.application.openapi import keys as keys_app
-from productflow_backend.infrastructure.db.identity_models import Merchant, MerchantStatus
+from productflow_backend.config import get_settings
+from productflow_backend.infrastructure.db.identity_models import Merchant, MerchantStatus, User
 from productflow_backend.presentation.api import create_app
+from productflow_backend.presentation.session import SESSION_ID_KEY
 
 
 def _demo_png_base64() -> str:
@@ -28,6 +33,31 @@ def _demo_png_base64() -> str:
 @pytest.fixture()
 def client(configured_env) -> TestClient:
     return TestClient(create_app())
+
+
+@pytest.fixture()
+def operator_client(client: TestClient, db_session) -> TestClient:
+    """带有效平台管理员会话的客户端。
+
+    直接签发会话行并写入签名 Cookie，不走登录流程 —— 登录流程归账号任务所有，
+    本任务只关心「管理员会话能访问 API Key 管理端点」这一条契约。
+    """
+
+    user = User(
+        email="ops@example.com",
+        password_hash="not-used-in-this-test",
+        display_name="平台管理员",
+        is_operator=True,
+    )
+    db_session.add(user)
+    db_session.commit()
+    auth_session = issue_session(db_session, user.id)
+    db_session.commit()
+
+    signer = TimestampSigner(str(get_settings().session_secret))
+    payload = base64.b64encode(json.dumps({SESSION_ID_KEY: auth_session.id}).encode("utf-8"))
+    client.cookies.set("session", signer.sign(payload).decode("utf-8"))
+    return client
 
 
 def _create_merchant(db_session, name: str) -> Merchant:
@@ -95,7 +125,17 @@ def assert_openai_error():
         if code is not None:
             assert error["code"] == code, error
         text = str(payload)
-        for secret_marker in ("Traceback", "api_key", "key_hash", "sqlalchemy", "SELECT ", "C:\\", "/src/"):
+        for secret_marker in (
+            "Traceback",
+            "pf_live_",
+            "key_hash",
+            "sk-",
+            "sqlalchemy",
+            "SELECT ",
+            "app_settings",
+            "C:\\",
+            "/src/",
+        ):
             assert secret_marker not in text, f"错误体泄漏了敏感信息：{secret_marker} in {text}"
 
     return _assert

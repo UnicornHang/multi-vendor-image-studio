@@ -21,15 +21,14 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from productflow_backend.application.identity.members import find_user_by_email
+from productflow_backend.application.identity.scopes import CROSS_MERCHANT_DETAIL
 from productflow_backend.application.identity.sessions import (
-    Principal,
     issue_session,
-    load_principal,
     own_membership,
     revoke_user_sessions,
 )
 from productflow_backend.config import get_settings
-from productflow_backend.domain.errors import BusinessError
+from productflow_backend.domain.errors import BusinessError, NotFoundError
 from productflow_backend.infrastructure.db.identity_models import (
     AccountStatus,
     MembershipStatus,
@@ -152,6 +151,18 @@ class AuthServiceUnavailable(AuthError):
 # ---------------------------------------------------------------------------
 # 哈希
 # ---------------------------------------------------------------------------
+
+
+def _as_utc(value: datetime) -> datetime:
+    """把数据库读出的时间统一成 UTC 感知时间。
+
+    SQLite 不保存时区，读出来的是 naive datetime；直接和 aware 时间比较会抛
+    ``TypeError``，所以比较前必须先归一。
+    """
+
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
 
 
 def _hash_iterations() -> int:
@@ -315,6 +326,7 @@ class VerificationIssue:
     challenge_id: str
     code: str
     expires_at: datetime
+    expires_in_seconds: int
     resend_after_seconds: int
     should_send: bool = True
 
@@ -519,6 +531,7 @@ def create_registration_challenge(session: Session, *, email: str) -> Verificati
         challenge_id=challenge.id,
         code=code,
         expires_at=_as_utc(challenge.expires_at),
+        expires_in_seconds=int(REGISTRATION_CHALLENGE_TTL.total_seconds()),
         resend_after_seconds=int(REGISTRATION_RESEND_INTERVAL.total_seconds()),
     )
 
@@ -657,6 +670,7 @@ def create_password_recovery_challenge(session: Session, *, email: str) -> Verif
             challenge_id=challenge_id,
             code="",
             expires_at=now + PASSWORD_RECOVERY_CHALLENGE_TTL,
+            expires_in_seconds=int(PASSWORD_RECOVERY_CHALLENGE_TTL.total_seconds()),
             resend_after_seconds=int(PASSWORD_RECOVERY_RESEND_INTERVAL.total_seconds()),
             should_send=False,
         )
@@ -703,6 +717,7 @@ def create_password_recovery_challenge(session: Session, *, email: str) -> Verif
         challenge_id=previous.id,
         code=code,
         expires_at=_as_utc(previous.expires_at),
+        expires_in_seconds=int(PASSWORD_RECOVERY_CHALLENGE_TTL.total_seconds()),
         resend_after_seconds=int(PASSWORD_RECOVERY_RESEND_INTERVAL.total_seconds()),
     )
 
@@ -891,8 +906,6 @@ def update_own_merchant_name(session: Session, *, user_id: str, name: str) -> Ac
 
     title = _clean_required_text(name, field="商家名称", max_length=MAX_MERCHANT_NAME_LENGTH)
     resolved_user_id = (user_id or "").strip()
-    from productflow_backend.application.identity.scopes import CROSS_MERCHANT_DETAIL
-    from productflow_backend.domain.errors import NotFoundError
 
     try:
         user = session.get(User, resolved_user_id)
@@ -910,12 +923,6 @@ def update_own_merchant_name(session: Session, *, user_id: str, name: str) -> Ac
         session.rollback()
         raise
     return load_account_profile(session, resolved_user_id)
-
-
-def _as_utc(value: datetime) -> datetime:
-    if value.tzinfo is None:
-        return value.replace(tzinfo=UTC)
-    return value.astimezone(UTC)
 
 
 __all__ = [
@@ -944,7 +951,6 @@ __all__ = [
     "hash_secret",
     "invalidate_registration_challenge",
     "load_account_profile",
-    "load_principal",
     "login",
     "normalize_and_validate_email",
     "operator_exists",

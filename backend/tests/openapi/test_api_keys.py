@@ -92,13 +92,12 @@ def test_v1_rejects_wrong_key(client: TestClient) -> None:
     assert response.json()["error"]["type"] == "authentication_error"
 
 
-def test_v1_ignores_browser_session_cookie(client: TestClient) -> None:
-    """``/v1/*`` 不走浏览器 Cookie 会话：登录了也拿不到开放 API 的数据。"""
+def test_v1_ignores_browser_session_cookie(operator_client: TestClient) -> None:
+    """``/v1/*`` 不走浏览器 Cookie 会话：带着有效会话也拿不到开放 API 的数据。"""
 
-    login = client.post("/api/auth/session", json={"admin_key": "super-secret-admin-key"})
-    assert login.status_code == 200
+    assert "session" in operator_client.cookies
 
-    response = client.get("/v1/models")
+    response = operator_client.get("/v1/models")
     assert response.status_code == 401
     assert response.json()["error"]["type"] == "authentication_error"
 
@@ -128,8 +127,12 @@ def test_v1_returns_403_when_scope_missing(
     assert allowed.status_code == 200
 
 
-def test_api_key_management_endpoints(client: TestClient, db_session: Session, merchant: Merchant) -> None:
-    created = client.post(
+def test_api_key_management_endpoints(
+    operator_client: TestClient,
+    db_session: Session,
+    merchant: Merchant,
+) -> None:
+    created = operator_client.post(
         "/api/openapi-keys",
         json={"merchant_id": merchant.id, "name": "运维密钥", "scopes": ["models:read"]},
     )
@@ -140,14 +143,14 @@ def test_api_key_management_endpoints(client: TestClient, db_session: Session, m
     assert payload["scopes"] == ["models:read"]
     assert "key_hash" not in payload
 
-    listed = client.get("/api/openapi-keys", params={"merchant_id": merchant.id})
+    listed = operator_client.get("/api/openapi-keys", params={"merchant_id": merchant.id})
     assert listed.status_code == 200
     entries = listed.json()["data"]
     assert len(entries) == 1
     assert "key" not in entries[0]
     assert entries[0]["key_prefix"] == payload["key_prefix"]
 
-    revoked = client.delete(f"/api/openapi-keys/{payload['id']}")
+    revoked = operator_client.delete(f"/api/openapi-keys/{payload['id']}")
     assert revoked.status_code == 200
     assert revoked.json()["revoked"] is True
 

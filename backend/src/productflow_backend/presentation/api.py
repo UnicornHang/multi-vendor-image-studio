@@ -3,13 +3,15 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Request
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from starlette.exception_handlers import http_exception_handler
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from productflow_backend.application.identity.auth import AuthError
 from productflow_backend.application.openapi import (
     ERROR_TYPE_AUTHENTICATION,
     ERROR_TYPE_INVALID_REQUEST,
@@ -37,6 +39,7 @@ from productflow_backend.presentation.errors import (
     register_exception_handlers,
     request_validation_exception_handler,
 )
+from productflow_backend.presentation.routes.account import router as account_router
 from productflow_backend.presentation.routes.auth import router as auth_router
 from productflow_backend.presentation.routes.gallery import router as gallery_router
 from productflow_backend.presentation.routes.generation_queue import router as generation_queue_router
@@ -70,9 +73,10 @@ def create_app() -> FastAPI:
 
     app = FastAPI(title="ProductFlow API", version="0.1.0", lifespan=lifespan)
     register_exception_handlers(app)
+    app.add_exception_handler(AuthError, auth_error_exception_handler)
     app.add_exception_handler(OpenApiError, openapi_error_exception_handler)
     app.add_exception_handler(RequestValidationError, openapi_aware_validation_exception_handler)
-    app.add_exception_handler(HTTPException, openapi_aware_http_exception_handler)
+    app.add_exception_handler(StarletteHTTPException, openapi_aware_http_exception_handler)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -93,6 +97,7 @@ def create_app() -> FastAPI:
         return {"status": "ok"}
 
     app.include_router(auth_router)
+    app.include_router(account_router)
     app.include_router(generation_queue_router)
     app.include_router(gallery_router)
     app.include_router(products_router)
@@ -108,6 +113,22 @@ async def openapi_error_exception_handler(_: Request, exc: OpenApiError) -> JSON
     """开放 API 的错误信封：``{"error": {"message", "type", "code"}}``。"""
 
     return JSONResponse(status_code=exc.status_code, content=exc.to_body())
+
+
+async def auth_error_exception_handler(_: Request, exc: AuthError) -> JSONResponse:
+    """身份接口的公开错误。
+
+    只回显固定文案与可选的机器可读 ``code``；绝不带上 secret、上游响应体、
+    文件系统路径或 traceback。429 会带上 ``Retry-After``。
+    """
+
+    content: dict[str, object] = {"detail": str(exc)}
+    if exc.code:
+        content["code"] = exc.code
+    headers: dict[str, str] = {}
+    if exc.retry_after_seconds is not None:
+        headers["Retry-After"] = str(max(1, int(exc.retry_after_seconds)))
+    return JSONResponse(status_code=exc.status_code, content=content, headers=headers)
 
 
 async def openapi_aware_validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
@@ -128,7 +149,7 @@ async def openapi_aware_validation_exception_handler(request: Request, exc: Requ
     return JSONResponse(status_code=400, content=body)
 
 
-async def openapi_aware_http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
+async def openapi_aware_http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
     """``/v1/*`` 上的 HTTP 异常也要用 OpenAI 信封；其它路径沿用内部格式。"""
 
     if not request.url.path.startswith(OPENAPI_PATH_PREFIX):

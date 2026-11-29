@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from productflow_backend.application.contracts import PosterGenerationInput
+from productflow_backend.application.contracts import PosterGenerationInput, ReferenceImageInput
 from productflow_backend.domain.enums import PosterKind
 from productflow_backend.infrastructure.image.vendor_provider import (
     VENDOR_MISSING_OUTPUT_MESSAGE,
@@ -86,14 +86,18 @@ def _provider(
     return VendorImageProvider(
         config,
         transport=transport,
-        image_fetcher=image_fetcher or (lambda url: (PNG_BYTES, "image/png")),
+        image_fetcher=image_fetcher,
         resolver=resolver or (lambda host, port: ["93.184.216.34"]),
     )
 
 
+def _fake_fetcher() -> Any:
+    return lambda url: (PNG_BYTES, "image/png")
+
+
 def test_vendor_请求构造符合厂商契约(configured_env: Path) -> None:
     transport = RecordingTransport({"data": {"image_urls": ["https://cdn.example.com/a.png"]}})
-    provider = _provider(_config(), transport)
+    provider = _provider(_config(), transport, image_fetcher=_fake_fetcher())
 
     payload, model = provider.generate_poster_image(_poster(), PosterKind.MAIN_IMAGE)
 
@@ -126,7 +130,9 @@ def test_vendor_鉴权头与前缀可被通道配置覆盖(configured_env: Path)
         vendor_auth_header="x-api-key",
         vendor_auth_prefix="Token ",
     )
-    _provider(config, transport).generate_poster_image(_poster(), PosterKind.MAIN_IMAGE)
+    _provider(config, transport, image_fetcher=_fake_fetcher()).generate_poster_image(
+        _poster(), PosterKind.MAIN_IMAGE
+    )
 
     call = transport.calls[0]
     assert call["url"] == "https://api.minimaxi.com/v1/custom-generation"
@@ -136,7 +142,7 @@ def test_vendor_鉴权头与前缀可被通道配置覆盖(configured_env: Path)
 
 def test_vendor_base64_响应直接解码成字节(configured_env: Path) -> None:
     transport = RecordingTransport({"data": {"images": ["QUJD"]}})
-    provider = _provider(_config(), transport)
+    provider = _provider(_config(), transport, image_fetcher=_fake_fetcher())
 
     payload, _ = provider.generate_poster_image(_poster(), PosterKind.MAIN_IMAGE)
 
@@ -164,20 +170,17 @@ def test_vendor_参考图进入_subject_reference(configured_env: Path, tmp_path
     reference_path = tmp_path / "ref.png"
     reference_path.write_bytes(PNG_BYTES)
     transport = RecordingTransport({"data": {"image_urls": ["https://cdn.example.com/a.png"]}})
-    provider = _provider(_config(), transport)
+    provider = _provider(_config(), transport, image_fetcher=_fake_fetcher())
 
-    poster = _poster()
-    poster = poster.model_copy(
-        update={
-            "reference_images": [
-                {
-                    "path": reference_path,
-                    "mime_type": "image/png",
-                    "filename": "ref.png",
-                    "role": "character",
-                }
-            ]
-        }
+    poster = _poster(
+        reference_images=[
+            ReferenceImageInput(
+                path=reference_path,
+                mime_type="image/png",
+                filename="ref.png",
+                role="character",
+            )
+        ]
     )
     provider.generate_poster_image(poster, PosterKind.MAIN_IMAGE)
 
@@ -189,7 +192,7 @@ def test_vendor_参考图进入_subject_reference(configured_env: Path, tmp_path
 
 def test_vendor_上游错误映射为通用文案(configured_env: Path) -> None:
     transport = RecordingTransport(VendorUpstreamError("上游余额不足"))
-    provider = _provider(_config(), transport)
+    provider = _provider(_config(), transport, image_fetcher=_fake_fetcher())
 
     with pytest.raises(RuntimeError) as excinfo:
         provider.generate_poster_image(_poster(), PosterKind.MAIN_IMAGE)
@@ -201,7 +204,7 @@ def test_vendor_上游错误映射为通用文案(configured_env: Path) -> None:
 
 def test_vendor_没有图片时报错(configured_env: Path) -> None:
     transport = RecordingTransport({})
-    provider = _provider(_config(), transport)
+    provider = _provider(_config(), transport, image_fetcher=_fake_fetcher())
 
     with pytest.raises(RuntimeError) as excinfo:
         provider.generate_poster_image(_poster(), PosterKind.MAIN_IMAGE)
@@ -211,7 +214,9 @@ def test_vendor_没有图片时报错(configured_env: Path) -> None:
 
 def test_vendor_附加参数被合并进请求体(configured_env: Path) -> None:
     transport = RecordingTransport({"data": {"image_urls": ["https://cdn.example.com/a.png"]}})
-    provider = _provider(_config(vendor_extra_json='{"watermark":false}'), transport)
+    provider = _provider(
+        _config(vendor_extra_json='{"watermark":false}'), transport, image_fetcher=_fake_fetcher()
+    )
 
     provider.generate_poster_image(_poster(), PosterKind.MAIN_IMAGE)
 
@@ -230,6 +235,7 @@ def test_vendor_模型级能力覆盖生效(configured_env: Path) -> None:
             vendor_mode_id="images_generations",
         ),
         transport,
+        image_fetcher=_fake_fetcher(),
     )
 
     provider.generate_poster_image(_poster(image_size="1024x1536"), PosterKind.MAIN_IMAGE)
@@ -249,6 +255,7 @@ def test_vendor_质量取值受能力矩阵约束(configured_env: Path) -> None:
             vendor_mode_id="images_generations",
         ),
         transport,
+        image_fetcher=_fake_fetcher(),
     )
 
     provider.generate_poster_image(_poster(tool_options={"quality": "hd"}), PosterKind.MAIN_IMAGE)
@@ -260,8 +267,10 @@ def test_vendor_质量取值受能力矩阵约束(configured_env: Path) -> None:
 
 
 def test_vendor_生成张数不超过_max_n(configured_env: Path) -> None:
-    transport = RecordingTransport({"data": {"image_urls": [f"https://cdn.example.com/{i}.png" for i in range(12)]}})
-    provider = _provider(_config(), transport)
+    transport = RecordingTransport(
+        {"data": {"image_urls": [f"https://cdn.example.com/{i}.png" for i in range(12)]}}
+    )
+    provider = _provider(_config(), transport, image_fetcher=_fake_fetcher())
 
     results = provider.generate_poster_images(_poster(), PosterKind.MAIN_IMAGE, 12)
 
@@ -279,7 +288,7 @@ def test_vendor_自定义模板模式(configured_env: Path) -> None:
         vendor_body_template='{"m":"{{model}}","p":"{{prompt}}","n":{{n}}}',
         vendor_resp_path="data[].url",
     )
-    provider = _provider(config, transport)
+    provider = _provider(config, transport, image_fetcher=_fake_fetcher())
 
     provider.generate_poster_image(_poster(), PosterKind.MAIN_IMAGE)
 
@@ -327,6 +336,7 @@ def test_ssrf_ip_判定() -> None:
 
 def test_vendor_私网图片地址被拦截(configured_env: Path) -> None:
     transport = RecordingTransport({"data": {"image_urls": ["http://127.0.0.1/internal.png"]}})
+    # 不注入假 fetcher：走真实防护路径（拦截发生在发起请求之前）
     provider = _provider(_config(), transport)
 
     with pytest.raises(RuntimeError) as excinfo:
@@ -342,12 +352,14 @@ def test_base64_解码兼容_data_url_前缀() -> None:
 
 def test_比例映射覆盖三种厂商写法() -> None:
     assert resolve_aspect_value(["1:1", "16:9"], "1024x1024") == "1:1"
-    assert resolve_aspect_value(["1:1", "16:9"], "1024x1536") == "2:3"
+    assert resolve_aspect_value(["1:1", "16:9", "2:3"], "1024x1536") == "2:3"
     assert resolve_aspect_value(["1024x1024", "1536x1024", "1024x1536", "auto"], "1024x1536") == (
         "1024x1536"
     )
     assert resolve_aspect_value(["1024*1024", "1024*1792", "1792*1024"], "1024x1024") == "1024*1024"
+    # 比例对不上时回落到第一个可选值
     assert resolve_aspect_value(["1024*1024", "1024*1792"], "1024x1536") == "1024*1024"
+    assert resolve_aspect_value(["1:1", "16:9"], "1024x1536") == "1:1"
     # 厂商没有可选比例时原样返回
     assert resolve_aspect_value([], "1024x1024") == "1024x1024"
 

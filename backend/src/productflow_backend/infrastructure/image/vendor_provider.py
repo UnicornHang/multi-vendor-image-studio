@@ -22,6 +22,7 @@ from __future__ import annotations
 import base64
 import binascii
 import ipaddress
+import json
 import logging
 import re
 import socket
@@ -81,6 +82,11 @@ ImageFetcher = Callable[[str], tuple[bytes, str]]
 HostResolver = Callable[[str, int], list[str]]
 
 _SIZE_RE = re.compile(r"^(\d+)\s*x\s*(\d+)$")
+
+# 请求体模板占位符：{{model}} {{prompt}} ...
+_TEMPLATE_PLACEHOLDER_RE = re.compile(r"\{\{([A-Za-z_][A-Za-z0-9_]*)\}\}")
+# JSON 字符串字面量（用于判断占位符是否落在字符串内部）
+_JSON_STRING_RE = re.compile(r'"(?:\\.|[^"\\])*"')
 
 
 class VendorUpstreamError(RuntimeError):
@@ -317,6 +323,24 @@ def decode_base64_image(src: str) -> tuple[bytes, str]:
         raise VendorImageFetchError("上游返回的图片不是合法 base64") from exc
 
 
+def placeholders_inside_json_strings(template: str) -> set[str]:
+    """找出落在 JSON 字符串字面量内部的占位符名称。
+
+    自定义模板模式是「原始字符串替换」，多行提示词会直接把模板 JSON 打破。
+    只对位于字符串内部的占位符做转义即可修好，字符串外的占位符（如 ``{{n}}``）
+    保持原样。
+    """
+    names: set[str] = set()
+    for match in _JSON_STRING_RE.finditer(str(template or "")):
+        names.update(_TEMPLATE_PLACEHOLDER_RE.findall(match.group(0)))
+    return names
+
+
+def escape_json_string(value: str) -> str:
+    """把字符串转义成 JSON 字符串字面量的内容（不含首尾引号）。"""
+    return json.dumps(str(value), ensure_ascii=False)[1:-1]
+
+
 def _decode_json(response: httpx.Response) -> Any:
     try:
         return response.json()
@@ -418,14 +442,35 @@ class VendorImageProvider(ImageProvider):
             prompt = f"{prompt}\nAvoid: {negative}"
             negative = ""
 
+        body_template = (
+            self.provider_config.vendor_body_template
+            or str((mode.defaults or {}).get("bodyTemplate") or "")
+        )
+        resp_path = (
+            self.provider_config.vendor_resp_path
+            or str((mode.defaults or {}).get("respPath") or "data[].url")
+        )
+        # 自定义模板是原始字符串替换，落在 JSON 字符串里的占位符需要先转义
+        template_names = placeholders_inside_json_strings(body_template)
+
+        def template_value(name: str, value: str) -> str:
+            return escape_json_string(value) if name in template_names else value
+
+        reference = self._resolve_reference(poster)
+        if reference is not None:
+            reference = {
+                "type": reference["type"],
+                "base64": template_value("refBase64", reference["base64"]),
+            }
+
         context = build_context(
             {
                 "config": {
-                    "model": model,
-                    "aspect": aspect,
+                    "model": template_value("model", model),
+                    "aspect": template_value("aspect", aspect),
                     "resolution": resolution,
                     "n": request_count,
-                    "quality": quality,
+                    "quality": template_value("quality", quality),
                     "responseFormat": (
                         _option_text(options, "response_format")
                         or _option_text(options, "responseFormat")
@@ -434,16 +479,14 @@ class VendorImageProvider(ImageProvider):
                     "optimizer": bool(
                         options.get("optimizer", (mode.defaults or {}).get("optimizer", False))
                     ),
-                    "seed": seed if seed is not None else "",
-                    "bodyTemplate": self.provider_config.vendor_body_template
-                    or str((mode.defaults or {}).get("bodyTemplate") or ""),
-                    "respPath": self.provider_config.vendor_resp_path
-                    or str((mode.defaults or {}).get("respPath") or "data[].url"),
+                    "seed": template_value("seed", str(seed)) if seed is not None else "",
+                    "bodyTemplate": body_template,
+                    "respPath": resp_path,
                 },
-                "prompt": prompt,
-                "negative": negative,
+                "prompt": template_value("prompt", prompt),
+                "negative": template_value("negative", negative),
                 "negativeMode": negative_mode,
-                "ref": self._resolve_reference(poster),
+                "ref": reference,
             },
             mode,
         )
@@ -458,7 +501,8 @@ class VendorImageProvider(ImageProvider):
             raise RuntimeError(VENDOR_MISSING_OUTPUT_MESSAGE)
 
         results: list[tuple[GeneratedImagePayload, str]] = []
-        for index, item in enumerate(items[:count], start=1):
+        # 实际拿到多少张取决于上游（n 被 max_n 夹住），返回实际数量由调用方判断
+        for index, item in enumerate(items[:request_count], start=1):
             data, mime = self._item_bytes(item)
             dimensions = image_dimensions_from_bytes(data)
             width, height = dimensions if dimensions else self._fallback_size(size)
