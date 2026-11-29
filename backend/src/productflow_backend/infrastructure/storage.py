@@ -18,6 +18,17 @@ _VARIANT_MAX_EDGE: dict[ImageVariantName, int] = {
     "thumbnail": 320,
 }
 
+# Media types for the formats this module writes. The OS mimetypes database is not
+# consistent across platforms for WebP, and serving WebP bytes as image/png makes the
+# response header contradict the payload.
+_VARIANT_MEDIA_TYPES: dict[str, str] = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+}
+
 
 class LocalStorage:
     """本地文件存储，按类型组织目录结构，自动派生缩略图。"""
@@ -184,7 +195,10 @@ class LocalStorage:
 
     def _save_variant_image(self, image: Image.Image, destination: Path) -> None:
         destination.parent.mkdir(parents=True, exist_ok=True)
-        temp_path = destination.parent / f".{destination.name}.{uuid4().hex}.tmp"
+        # The temporary name stays short on purpose. Embedding the destination name and a full
+        # uuid pushes the path past the 260-character Windows limit, and the save then fails with
+        # a path error that would be swallowed as "no variant available".
+        temp_path = destination.parent / f".v-{uuid4().hex[:8]}.tmp"
 
         if destination.suffix == ".webp":
             image.save(temp_path, format="WEBP", quality=84, method=6)
@@ -195,4 +209,8 @@ class LocalStorage:
         temp_path.replace(destination)
 
     def _guess_media_type(self, path: Path, *, fallback: str) -> str:
+        suffix = path.suffix.lower()
+        known = _VARIANT_MEDIA_TYPES.get(suffix)
+        if known:
+            return known
         return mimetypes.guess_type(path.name)[0] or fallback

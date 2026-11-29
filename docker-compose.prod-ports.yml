@@ -16,8 +16,6 @@ services:
   productflow-redis:
     ports: !override []
 
-  productflow-go-worker:
+  productflow-worker:
     ports: !override []
 
-  productflow-go-dispatcher:
-    ports: !override []

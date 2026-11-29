@@ -1,498 +1,415 @@
-# Image Studio · 多厂商图像生成工作台
+<p align="center">
+  <img src="docs/assets/productflow-brand-concept.png" alt="ProductFlow 商品工作流品牌图" width="168">
+</p>
 
-**Vue 3 前端 + Node(Express) 后端**。通过内置的通用适配层对接多家图像生成厂商。
+# ProductFlow
 
-```
-multi-vendor-image-studio/
-├── shared/                 前后端共用
-│   ├── adapters/           厂商 profile（build 请求体 / extract 响应）+ 路径解析
-│   └── agent/              Agent 字段契约 / 漫画风格预设 / 提示词模板
-├── server/                 Node 后端：协议层 + 适配层 + 厂商转发 + 历史存储
-│   ├── src/
-│   │   ├── adapters/       复用 shared/ + 模型注册表
-│   │   ├── routes/         /v1 协议层 · /api 扩展接口 · 模型列表探测 · /api/agent/*
-│   │   ├── services/       生成流程、错误归一化、渠道配置、用量统计、历史落盘
-│   │   │                   llm.js（文本模型客户端）· agent.js（漫画助手）· characters.js（角色库）
-│   │   ├── app.js          Express 应用（与端口解耦，便于测试）
-│   │   └── index.js        启动入口
-│   ├── channels.example.json  渠道配置样例
-│   └── test/               适配层 + 协议层 + 厂商 + Agent 测试（node --test）
-├── web/                    Vue 3 + Vite 前端
-│   └── src/
-│       ├── components/     面板组件（适配器 / 基础生图 / 生图过程 / 结果 / 历史 / 日志）
-│       │   └── agent/      AI 漫画助手（面板 / 分镜 / 角色档案 / 复盘）
-│       ├── composables/    useStudio.js —— 全局状态与业务逻辑；useAgent.js —— 助手状态
-│       ├── data/           复用 shared/ 的厂商元数据
-│       ├── utils/          quickConfig.js —— 配置导入解析器
-│       └── styles/         全局样式
-│   └── test/               配置解析测试（node --test）
-├── scripts/dev.js          一键启动前后端
-└── legacy/                 原始单文件版本（仅作对照，已不再维护）
-```
+[中文](README.md) | [English](README.en.md)
+
+<p align="center">
+  <a href="https://draw.devbin.de"><strong>体验站 / Live Demo</strong></a>
+</p>
+
+ProductFlow 是面向商品视觉生产的开源工作台。用户上传真实商品参考图、选择所需图片类型和数量，工作流 Agent 通过对话补齐价格、风格、文字语种、文案要求等信息，产出可编辑、可运行的图片生产工作流。
+
+本仓库当前处于**业务后端架构迁移期**：后端从 Go 迁移到 Python / FastAPI。迁移合同写在 [docs/PYTHON_MIGRATION_PLAN.md](docs/PYTHON_MIGRATION_PLAN.md)。
+
+> ### 迁移状态
+>
+> 迁移分 P0–P6 七个阶段。P0（仓库合并与骨架）已落地：Python 底座、前端、Agent 服务、契约快照与归档目录已就位，`justfile`、`docker-compose*.yml`、AGENTS 体系与发行脚本也已改写为 Python 形态。P1–P5 的能力对齐尚未开始。
+>
+> **当前可用**
+>
+> | 目录 | 内容 | 状态 |
+> |---|---|---|
+> | `backend/` | Python 3.12 + FastAPI + SQLAlchemy 2.0 + Alembic + Dramatiq/Redis，代码在 `backend/src/productflow_backend/`，当前提供 62 个 HTTP 端点、29 条 Alembic 迁移、22 个 pytest 模块 | 可用 |
+> | `web/` | React 19 + Vite 7 + TypeScript + TanStack Query + React Flow + Tailwind v4，从 Go 分支零改动采用（73,974 行） | 前端实现完整；与后端联调待 `/api/v2` 等路由补齐 |
+> | `agent-service/` | Node 22 + Pi SDK 对话式 Agent 运行时，从 Go 分支零改动采用 | 可用；对接 Python 后端的 `/api/internal/v1/*` 属 P4 |
+> | `contracts/` | 241 条 HTTP 路由的历史封印快照 | 迁移期的契约基准 |
+> | `legacy/vue-node/` | 本仓库原有的 Vue 3 + Express 多厂商生图工作台 | 已归档，保留 Git 历史与适配层移植源 |
+>
+> **当前待补齐**
+>
+> - Python 后端目前只提供 `/api/auth`、`/api/products`、`/api/settings`、`/api/image-sessions`、`/api/gallery`、`/api/generation-queue` 等 62 个端点，其中 27 个与契约快照逐条重合。前端依赖的 `/api/v2`（68 条）、`/api/v3`（38 条）、`/api/media-library`（21 条）、`/api/ops`（13 条）、`/api/account`（7 条）、`/api/internal`（56 条）路由由 P1–P5 补齐。
+> - **迁移完成前，完整工作台不可用。** 依赖这些路由的页面操作会收到 404。
+> - P1 = 九厂商适配层 + `/v1` 开放 API + 多租户成员模型；P2 = schema-v3 图引擎；P3 = 素材三层 / 配方 / 交付 / 局部修；P4 = 图片会话与 Agent 接入；P5 = 额度 / Operator / 评测 / 发行。
+> - 工具链已完成 Python 化改造：`justfile` 提供 `just migrate` / `just api` / `just worker` / `just api-test` / `just gate`，`docker-compose.yml` 的服务是 `productflow-backend` / `productflow-worker` / `productflow-migrate` / `productflow-agent-service` / `productflow-web`。
+> - 独立 dispatcher 进程形态尚未落地。业务恢复在 API 启动钩子与 worker 启动入口执行。
+>
+> 本文只描述已验证的现状。未实现的方向一律标注为未实现。
+
+## 当前产品能力
+
+下列能力描述前端（`web/`）已实现的完整工作台行为。每项标注 Python 后端当前是否提供对应接口；标注「待补齐」的接口在迁移完成前不可用。
+
+### Agent 创建商品
+
+- `/products/new` 是唯一正式创建入口。填商品名称即可进入 Agent 对话；参考图和图片需求在对话框提交。
+- 用户也可在创建页选择图片类型并上传 1 至 6 张参考图，用于直接创建画布。支持 PNG、JPEG 和 WebP。
+- Agent 可追问商品价格、生图风格、图片文字语种、文案要求和视觉体系等缺失信息。
+- 开始对话即写入 live schema-v3 图并进入商品工作台；Agent 用 ChangeSet 改现图，多节点改图在画布上确认。
+
+后端依赖：`/api/v2/agent-product-workspaces`、`/api/v2/products`、`/api/v2/products/{product_id}/agent-conversations`、`/api/internal/v1/*`。**待补齐（P1–P4）**。
+
+### 工作流画布
+
+- 当前节点类型是 `product_source`、`image_asset`、`creative_brief`、`visual_system`、`image_prompt`、`image_generation`。
+- 画布保留节点拖动、自由添加、连线、删除、多选、缩放、平移、自动布局和快捷键。
+- 文件夹用于收纳局部流程，降低大型 DAG 的排线和浏览压力。
+- 节点详情可编辑提示词、参考图绑定、视觉体系覆盖、生图比例、分辨率、质量、文字策略和交付规格。
+- 生图结果写入对应节点，同时进入该商品的统一图片库。
+- 工作流复用只来自用户主动保存的 `WorkflowRecipe` 或局部 `recipe_fragment`。
+
+后端依赖：`/api/v3/products/{product_id}/workflows/*`。**待补齐（P2）**。Python 后端当前有一组早期工作流接口（`/api/products/{product_id}/workflow*`），该接口族不在 241 条契约快照内。
+
+### 图片库与连续生图
+
+- `/media-library` 是跨商品长期保存的全局素材库，支持搜索、文件夹、标签、归档/恢复和批量组织；工作流子图库通过关联使用全局素材，不复制媒体文件。
+- 商品图片库使用类似资源管理器的目录树、文件夹、筛选、排序、重命名、移动、预览、批量选择和下载。
+- 每个图片节点只绑定自己的当前承载图；图片库保存商品的全部上传图、工作流生成图和会话转入图。
+- 商品封面从图片资产自动选择，仍可通过当前封面 API 显式调整。
+- `/image-chat` 支持参考图、分支基图、多候选生成、取消、重试、下载和保存到商品图片库。
+
+后端依赖：`/api/media-library`（**待补齐，P3**）、`/api/v2/product-image-assets`（**待补齐，P3**）、`/api/image-sessions`（**已提供**，12 个端点）。
+
+### Provider 与运行
+
+- `/settings` 管理供应商档案和 `prompt`、`agent`、`image` 三类用途绑定。
+- 供应商档案保存 Base URL、API Key、能力和默认模型；列表接口只回显 `has_api_key` 布尔值。
+- 图片用途支持 OpenAI Responses、OpenAI Images 兼容接口和 Google Gemini 图片能力。
+- 高级图片参数包括质量、格式、压缩、背景、审核、action、input fidelity 和 partial images；生成数量由业务选择决定。
+- Agent Turn 使用独立 Node.js 22 服务和 Pi SDK ProductFlow adapter，SSE 支持断线续传；Pi 不启用操作系统工具。
+- 图片生成和交付图任务由 Dramatiq worker + Redis 执行，PostgreSQL 保存业务状态，storage 保存媒体字节。
+
+后端依赖：`/api/settings`（**已提供**，13 个端点）、`/api/internal/v1/*`（**待补齐，P4**）。
+
+## 当前边界
+
+- Python 后端当前是单管理员模型：用 `ADMIN_ACCESS_KEY` 登录，登录态放在签名 Cookie `session` 里。商家下多成员账号、邮箱验证码注册与找回属 P1。
+- 不提供多组织切换、团队界面、真实支付、自动上架、广告投放或视频生成。额度计量只做内部单位，不接真实支付（属 P5）。
+- 认证限流、跨商家 404 隔离与操作审计属 P1–P5。
+- 公网体验站数据和本地开发库都可以在破坏性更新时重建。
+- 空库和已有库都跑 Alembic 迁移（`alembic upgrade head`）。主仓库不为旧数据写回填或兼容层。
+
+## 页面入口
+
+| 路由 | 用途 | 后端状态 |
+|---|---|---|
+| `/login` | 管理员密钥登录 | 已提供（`/api/auth/session`） |
+| `/account` | 本人资料、密码与有效会话 | 待补齐（P1，`/api/account`） |
+| `/ops` | 管理员商家与商品管理、任务记录和额度账本 | 待补齐（P5，`/api/ops`） |
+| `/password-recovery` | 邮箱验证码恢复密码 | 待补齐（P1） |
+| `/home` | 功能导航与真实商品素材展示 | 待补齐（依赖 `/api/v2/products`） |
+| `/products` | 商品列表 | 待补齐（P2–P3，`/api/v2/products`） |
+| `/products/new` | Agent 创建商品 | 待补齐（P1–P2） |
+| `/products/:productId` | Agent 对话 + schema-v3 工作流 + 图片库 | 待补齐（P2–P3） |
+| `/image-chat` | 连续文/图生图 | 部分可用（`/api/image-sessions` 已提供） |
+| `/media-library` | 全局素材库 | 待补齐（P3） |
+| `/settings` | Provider 与运行时配置 | 已提供（`/api/settings`） |
+| `/help` | 产品内帮助 | 静态页面，可用 |
+
+仓库文档：
+
+- [文档地图](docs/README.md)
+- [产品需求](docs/PRD.md)
+- [用户指南](docs/USER_GUIDE.md)
+- [架构说明](docs/ARCHITECTURE.md)
+- [路线图](docs/ROADMAP.md)
+- [Python 化改造方案](docs/PYTHON_MIGRATION_PLAN.md)
+- [版本记录](CHANGELOG.md)
 
 ## 技术栈
 
-| 层 | 选型 |
-| --- | --- |
-| 前端 | Vue 3（`<script setup>`）+ Vite 6 + **Element Plus 2.14**（暗色主题，CSS 变量按本站配色覆盖）+ `@element-plus/icons-vue` |
-| 后端 | Node 18+ / Express 4（ESM），原生 `fetch` 转发上游，无其他运行时依赖 |
-| 存储 | 历史记录与用量统计落在 `server/data/*.json`；前端配置存在浏览器 localStorage |
+- 后端：Python 3.12、FastAPI、SQLAlchemy 2.0、Alembic、Pydantic v2 / pydantic-settings、Dramatiq + Redis、httpx、psycopg 3、Pillow。
+- Agent service：Node.js 22.19+、Pi SDK（`@earendil-works/pi-coding-agent`）、TypeScript 5.9、JSONL session 文件和 JSON event 文件。
+- 前端：React 19、Vite 7、TypeScript 5.9、React Router、TanStack Query v5、React Flow（XYFlow）12、Tailwind CSS 4。
+- 模型 SDK：Python 侧 OpenAI 兼容 adapter 与 Google GenAI；Agent 侧 Pi SDK。
+- 存储与中间件：PostgreSQL 16、Redis 7、本地文件系统 storage。
+- 工具链：uv / pip、pnpm 10、Docker Compose、just。
 
-组件库说明：
+## 仓库结构
 
-- 表单控件全部走 Element Plus（`el-select` / `el-input` / `el-input-number` / `el-checkbox` / `el-upload`），只有**折叠卡片**（`UiCard.vue`）和**日志区**是自研样式 —— 这两处组件库没有对应形态。
-- 暗色主题通过 `html.dark` + `element-plus/theme-chalk/dark/css-vars.css` 开启，站点配色（主色 `#7c5cff`、成功 `#21d4a4`、危险 `#ff5c7a`、面板 `#151925`）在 `web/src/styles/main.css` 的 `html.dark` 块里覆盖 Element Plus 的 CSS 变量，不需要改组件库源码。
-- 图片放大预览用 `el-image` 的 `preview-src-list`（自研的 Lightbox 组件已删除）。
-- 提示用 `ElMessage`，二次确认用 `ElMessageBox`。
-- 目前是全量引入 Element Plus（构建产物约 340 KB gzip）。若要瘦身，可改用 `unplugin-vue-components` + `ElementPlusResolver` 按需引入。
+```text
+ProductFlow/
+  backend/
+    src/productflow_backend/
+      domain/           # 纯业务规则：枚举、错误、工作流规则
+      application/      # 用例编排
+      infrastructure/   # DB、图像/文本供应商、存储、队列
+      presentation/     # FastAPI 路由、Pydantic DTO、鉴权依赖
+    tests/              # pytest 用例
+    alembic/versions/   # 29 条迁移
+    alembic.ini
+    pyproject.toml
+    uv.lock
+    Dockerfile
+  web/
+    src/
+    public/
+    e2e/
+  agent-service/
+    src/
+    .pi/skills/
+    evals/
+  contracts/            # 241 条路由的历史封印快照
+  docs/
+    audits/tasks/       # 内部任务看板
+  evals/
+  ops/
+  release/
+  scripts/
+  legacy/vue-node/      # 已归档的 Vue 3 + Express 工作台（移植源与对照）
+  AGENTS.md
+  python/AGENTS.md
+  web/AGENTS.md
+  CONTEXT.md
+  docker-compose.yml
+  justfile
+```
 
-## 快速开始
+## Docker Compose 运行
+
+`docker-compose.yml` 已改为 Python 形态。服务与职责：
+
+| 服务 | 技术 | 端口 | 职责 |
+|---|---|---|---|
+| `productflow-web` | React 构建产物 + nginx | 29281 | 浏览器 SPA，`/api/` 反代到后端 |
+| `productflow-backend` | FastAPI（uvicorn） | 29280 | 业务 HTTP；`/healthz` 健康检查 |
+| `productflow-worker` | Dramatiq（2 进程 × 4 线程） | — | 生图 / 图运行 / 交付 / 局部修 / Agent 同步；启动时执行业务恢复 |
+| `productflow-migrate` | Alembic | — | 独立迁移步骤 `alembic upgrade head`，在 API 启动之前完成 |
+| `productflow-agent-service` | Node 22 + Pi SDK | 29284 | 对话式 Agent，默认 profile `agent`，需显式启用 |
+| `productflow-postgres` | PostgreSQL 16 | 15432 | 业务权威状态 |
+| `productflow-redis` | Redis 7 | 16379 | 队列 broker |
+
+没有独立的 dispatcher 服务：业务恢复在 API 启动钩子与 worker 启动入口执行。
+
+### 1. 准备配置
 
 ```bash
-npm run install:all     # 安装 server / web 依赖
-npm run dev             # 同时启动后端(8787) 与前端(5173)
+cp .env.example .env
 ```
 
-打开 <http://localhost:5173>。也可以分开启动：
+至少修改 `ADMIN_ACCESS_KEY`、`SESSION_SECRET`、`SETTINGS_ACCESS_TOKEN`、`POSTGRES_PASSWORD`，并让 `SETTINGS_ACCESS_TOKEN` 与 `ADMIN_ACCESS_KEY` 取不同值。
+
+### 2. 启动完整栈
 
 ```bash
-npm run dev:server      # Node 后端 → http://127.0.0.1:8787
-npm run dev:web         # Vite 前端 → http://localhost:5173（/api 自动代理到后端）
+docker compose up -d --build
 ```
 
-生产构建（后端会顺带托管 `web/dist`）：
+Agent service 声明了 `profiles: ["agent"]`，默认不启动；需要时显式启用：
 
 ```bash
-npm run build && npm start   # → http://127.0.0.1:8787
+docker compose --profile agent up -d --build
 ```
 
-其它命令：
+生产式端口（不把 PostgreSQL、Redis 发布到宿主，只保留 Web 与后端端口供反向代理）：
 
 ```bash
-npm test                # 适配层测试（原 smoke-test.js 的等价物）
+docker compose -f docker-compose.yml -f docker-compose.prod-ports.yml up -d --build
 ```
 
-## 用法
+默认地址：
 
-界面是**三栏**结构：
+- Web：`http://127.0.0.1:29281`
+- Backend health：`http://127.0.0.1:29280/healthz`
+- Web proxy health：`http://127.0.0.1:29281/api/healthz`
 
-界面分**两种布局**：
-
-**常规菜单（适配器 / Agent 配置 / 历史记录 / 运行日志）—— 左侧菜单 + 内容区**
-
-```
-┌──────────┬────────────────────────────────┐
-│ 菜单      │ 内容区（当前菜单的内容）           │
-│ 适配器    │  · 适配器：只有模型适配相关内容     │
-│ Agent配置 │  · Agent 配置：Agent 大脑与角色库  │
-│ 历史记录  │  · 历史记录 / 运行日志             │
-│ 运行日志  │                                │
-│ 基础生图  │                                │
-└──────────┴────────────────────────────────┘
-```
-
-**「基础生图」—— 左侧菜单 + 中间操作区 + 右侧描述**
-
-```
-┌──────────┬───────────────────────────────┬──────────────────┐
-│ 菜单      │ 中：生图过程                    │ 右：描述补充        │
-│ 适配器    │  · 生图过程（提示词 + 开始生成）   │  基础生图          │
-│ 历史记录  │  · 请求概览                      │   生成参数         │
-│ 运行日志  │  · 生成结果                     │   画面描述         │
-│ 基础生图  │                                │   参考图           │
-└──────────┴───────────────────────────────┴──────────────────┘
-```
-
-- 只有「基础生图」是三栏，因为只有它需要「一边描述一边生成」的并排工作区。
-- 「适配器」菜单里**只有模型适配相关的内容**（厂商 / 模式 / Base URL / 请求路径 / 鉴权头 / API Key / 模型），不放任何无关的东西。
-- 「基础生图」把「生成参数 / 画面描述 / 参考图」三块合并成一个可折叠面板（参考图仅在当前厂商支持时出现）。
-- 菜单用 URL hash 记录当前位置（`#/base` 等），刷新不丢分区。
-
-操作顺序：
-
-1. 「适配器」里选**厂商**和**模式**，填 **Base URL**、**请求路径**、**鉴权头**、**API Key**、**模型**。
-2. 「基础生图」→ 画面描述按栏目填写 → 自动拼成一条 prompt（主体 → 风格 → 场景细节 → 光影色调 → 构图镜头）。
-   - 懒得逐栏填？用右栏顶部的 **AI 漫画助手**：写一句「一只猫在暴雨天台修收音机」，点「智能填充表单」，Agent 会把六个栏位和生成参数一次补全（详见 [AI 漫画助手](#ai-漫画助手agent)）。
-3. 「基础生图」→ 生成参数按厂商能力自动显隐（比例、quality、seed、prompt_optimizer、response_format、负向提示词策略）。
-4. 中间点「开始生成」（或 `Ctrl + Enter`）。结果支持下载 / 复制 / 放大，历史记录由服务端落盘保存。
-
-### 清晰度（分辨率档位）
-
-「生成参数」里有一个**清晰度 resolution** 下拉，只在厂商支持时出现。档位会按各家的规则换算成实际尺寸：
-
-| 厂商 | 档位 | 换算方式 |
-| --- | --- | --- |
-| MiniMax image-01 | 1K / 1.5K / 2K | 按「比例 + 长边」算出 `width`/`height`（范围 512–2048、8 的倍数）；**选了清晰度就不再发 `aspect_ratio`**（官方文档：两者同时传时 `aspect_ratio` 优先，会覆盖宽高） |
-| 火山方舟（豆包 Seedream） | 1K / 2K / 4K | 按官方「档位 × 比例」对照表换算成具体宽高（`size` 字段，档位与宽高不能混用） |
-| Google Imagen | 1K / 2K | 写入 `parameters.sampleImageSize` |
-| 其他厂商 | — | 不显示（尺寸由「画面比例」决定） |
-
-> MiniMax 的 `width`/`height` 只有 `image-01` 生效，`image-01-live` 会忽略宽高设置。
-
-### 适配器配置
-
-「适配器」页是一张**表单**，按 CC Switch 的思路分成基础与高级两层：
-
-**基础配置**（默认展开）
-
-| 字段 | 说明 |
-| --- | --- |
-| 厂商 Provider | 选厂商，切换后自动套用该厂商的默认端点与模型 |
-| 模式 Mode | 厂商有多个端点时才出现（如 Gemini 的 Imagen / 图像模型） |
-| 请求地址 Base URL | 厂商 API 根地址 |
-| API Key | 密码输入，可切换明文；留空则用服务端 `.env` 里的密钥 |
-| 模型 Model | 下拉可选内置模型，也可「获取模型列表」从厂商拉取，或直接输入 |
-
-**高级选项**（折叠）
-
-| 字段 | 说明 |
-| --- | --- |
-| 请求路径 Path | 相对 Base URL 的路径，支持 `{model}` 占位符 |
-| 鉴权头 / 鉴权前缀 | 如 `Authorization` + `Bearer `，或 `x-api-key` + 无前缀 |
-| 所有厂商共用同一个 Key | 关闭后可给当前厂商单独配 Key |
-| 端点说明 | 该厂商的请求格式与响应取值路径 |
-
-三个快捷操作：
-
-- **获取模型列表** —— 后端依次尝试 `/v1/models`、`/v1beta/models`、`/models`（带路径前缀和不带前缀各试一遍），把拉到的模型填进「模型」下拉框。
-- **导入配置文件** —— 选择一个 JSON 配置文件，解析后**直接填进表单**（界面上一律是表单，不展示 JSON）。认得 Claude Code 的 `settings.json`（`env` 段与 `ANTHROPIC_*` 字段）、CC Switch 与本项目的扁平格式。
-- **复制配置** —— 把当前表单内容复制成 JSON，方便备份或贴到别处。
-
-> 导入 Claude Code 的 `settings.json` 时注意：它的 `ANTHROPIC_BASE_URL` 通常指向**对话**端点，而本项目做图像生成。解析器会识别并提示，请在「高级选项」里把请求路径改成对应厂商的图像接口（如 MiniMax 的 `/v1/image_generation`）。
-
-每个厂商的设置**独立保存**，切换厂商不丢配置；也可以勾选「所有厂商共用同一个 Key」。菜单切换不会丢失已填内容（各分区常驻，只做显示切换）。窗口宽度小于 960px 时菜单自动转为顶部横向条，小于 1280px 时右栏落到中栏下方。
-
-## AI 漫画助手（Agent）
-
-「基础生图」右栏顶部有一张 **AI 漫画助手** 卡片：**你只写一句大概的描述，Agent 把它补全成可以直接出图的提示词**，然后照旧走原来的生成流程。
-
-四项能力共用同一句描述和一个「画风」选择：
-
-| 能力 | 做什么 | 产出落到哪 |
-| --- | --- | --- |
-| **智能填表** | 把「主体 / 风格 / 场景细节 / 光影色调 / 构图镜头 / 负向词」六个栏位一次补全，顺带选好比例、quality、n、seed 等参数 | 直接写进右侧表单，可继续手工改 |
-| **分镜拆解** | 把一段描述拆成 N 格连续分镜（每格含画面、景别、台词、拟声词） | 逐格「填入表单」或「填入并生成」 |
-| **角色档案** | 从描述里抽出角色卡（外形 / 服装 / 配色 / 标志性特征），存进角色库 | 角色库长期复用，多张图保持同一角色；勾选后会自动带进提示词 |
-| **出图复盘** | 把刚生成的图连同提示词一起交给 Agent，指出问题（角色不对 / 构图太空 / 出现文字…） | 「应用修改建议」写回表单，形成 refine 循环 |
-
-### 配置 Agent 的「大脑」
-
-Agent 用的是一个 **OpenAI 兼容的 chat/completions 端点**（DeepSeek / 通义 / 智谱 / OpenAI / 各类聚合网关都能直接用）。配置入口在左侧菜单的 **「Agent 配置」** 页，四块内容：
-
-| 区块 | 内容 |
-| --- | --- |
-| **Agent 状态** | 是否就绪、配置来源（页面 / 服务端）、当前模型与视觉模型；「**测试连接**」会真发一次最小请求，回显模型回复与耗时 |
-| **模型配置** | Base URL、请求路径、API Key、Model、鉴权头、鉴权前缀、视觉模型；「保存配置」后覆盖服务端同名项，「清空页面配置」改回服务端 |
-| **角色库** | 已存角色卡的编辑 / 删除 / 「用于当前画面」 |
-| **画风预设** | 12 种漫画画风一览（Agent 会按选中的画风补全「风格」栏并合并对应的排除项） |
-
-两种配置方式：
-
-- **服务端**（推荐，Key 不落浏览器）：在 `server/.env` 里设 `AGENT_BASE_URL` / `AGENT_API_KEY` / `AGENT_MODEL`；
-- **页面里**：在「Agent 配置」页填（存浏览器 localStorage），会覆盖服务端的同名配置。
-
-「基础生图」页的助手卡片底部有「模型配置 →」直达这个菜单页；未配置时卡片上也会给出同样入口。
-
-`AGENT_VISION_MODEL`（或在配置页填「视觉模型」）可以单独指定一个**支持视觉输入**的模型给「出图复盘」用（留空则复用 `AGENT_MODEL`）。不支持读图的模型只能做文字复盘。
-
-### Agent 不会乱填参数
-
-模型返回的取值会被**强制收敛到当前厂商真正支持的范围内**：
-
-- 比例必须落在该厂商（及该模型）的比例集合里；模型要 `9:16` 而厂商只有 `2:3` 时，会落到最接近的竖图，而不是乱填或退回 1:1；
-- 厂商不支持的字段（quality / seed / prompt_optimizer / 清晰度 / 返回格式）**根本不会出现在表单里**；
-- `n` 会被夹到厂商允许的上限内，负向词策略只会是 `inline` / `field` / `off`。
-
-这样 Agent 填完的表单就是**可以直接点「开始生成」**的状态，不会因为参数非法被上游拒绝。
-
-### 目录与接口
-
-```
-├── shared/agent/            前后端共用：字段契约 / 风格预设 / 提示词模板
-├── server/src/services/
-│   ├── llm.js               OpenAI 兼容 chat 客户端（含 JSON 解析容错）
-│   ├── agent.js             四项能力的编排 + 参数归一化
-│   └── characters.js        角色卡落盘（server/data/characters.json）
-├── server/src/routes/agent.js
-└── web/src/components/agent/ 助手面板 / 分镜 / 角色档案 / 复盘
-```
-
-| 方法 | 路径 | 说明 |
-| --- | --- | --- |
-| GET | `/api/agent/status` | Agent 是否已配置 |
-| POST | `/api/agent/test` | 连通性检测（真发一次最小请求） |
-| POST | `/api/agent/fill` | 一句描述 → 完整表单 |
-| POST | `/api/agent/storyboard` | 一句描述 → N 格分镜 |
-| POST | `/api/agent/characters/generate` | 一句描述 → 角色设定 |
-| GET / POST | `/api/agent/characters` | 角色卡列表 / 保存 |
-| DELETE | `/api/agent/characters/:id` | 删除角色卡 |
-| POST | `/api/agent/refine` | 看图复盘 → 改一版的提示词 |
-
-## 与单文件版的主要差异
-
-| | 原单文件版 | 现在 |
-| --- | --- | --- |
-| 请求发起方 | 浏览器直连厂商（被 CORS 拦截，靠 `proxy.js` 兜底） | 浏览器 → Node 后端 → 厂商，**不再有 CORS 问题** |
-| 「代理前缀」 | 页面上要手填 `http://127.0.0.1:8787` | 不需要，后端自带转发 |
-| 适配层位置 | 前端 `index.html` 内联 JS | 后端 `server/src/adapters/profiles.js` |
-| API Key | 存浏览器 localStorage | 仍可存浏览器；也可只存在服务端 `.env` / `channels.json`（前端留空即可） |
-| 历史记录 | 浏览器 localStorage | 服务端 `server/data/history.json`，跨浏览器共享 |
-| 提示词预览 | 前端拼 | 前端拼（预览）+ 后端拼（真正发出的那份） |
-| 对外协议 | 只有页面内部调用 | **OpenAI 兼容端点** `/v1/images/generations`，任何 OpenAI SDK 可直接调用 |
-
-## 协议层（OpenAI 兼容）
-
-后端同时提供两套入口，**共享同一份适配层与生成流程**：
-
-| 端点 | 用途 |
-| --- | --- |
-| `POST /v1/images/generations` | OpenAI 兼容的图像生成（对外统一协议） |
-| `GET /v1/models` | 跨厂商模型注册表（带能力矩阵） |
-| `GET /v1/providers` | 渠道列表与健康状态（不含密钥明文） |
-| `GET /v1/usage` | 用量统计（按模型 / 厂商 / 天） |
-| `POST /api/generate` | 页面用的扩展端点（参考图、负向提示词策略、附加参数…） |
-
-### 调用示例
+### 3. 数据与日志
 
 ```bash
-curl http://127.0.0.1:8787/v1/images/generations \
-  -H "Content-Type: application/json" \
-  -d '{"model":"gpt-image-1","prompt":"a cat in the rain","size":"1024x1024","n":1}'
+docker compose logs -f productflow-backend productflow-worker productflow-web
+docker compose down
 ```
 
-```json
-{
-  "created": 1735689600,
-  "data": [{ "url": "https://..." }],
-  "model": "gpt-image-1",
-  "provider": "openai",
-  "usage": { "images": 1, "requests": 1, "latency_ms": 2140 }
-}
+`docker compose down` 保留 volumes。确认需要清空演示数据库、Redis、媒体 storage 和 Agent journal 时执行 `docker compose down -v`。
+
+设置 `STORAGE_HOST_PATH=/absolute/host/path` 可使用宿主机目录；未设置时使用 `productflow-storage` named volume。
+
+## 本地开发
+
+### 1. 准备工具
+
+- Python 3.12+
+- Node.js 22.19+ 与 pnpm 10
+- Docker / Docker Compose
+- `just`（推荐）
+- `uv`（可选；`backend/uv.lock` 已锁定依赖版本）
+
+### 2. 准备开发配置
+
+```bash
+cp .env.example .env
+cp .env.dev.example .env.dev
+cp web/.env.example web/.env
 ```
 
-也能直接用 OpenAI SDK：
+保持 `.env` 和 `.env.dev` 的 PostgreSQL 密码一致，并为管理员、设置页和内部 Agent 服务分别设置不同的随机密钥。
 
-```js
-import OpenAI from "openai";
-const client = new OpenAI({ baseURL: "http://127.0.0.1:8787/v1", apiKey: "unused" });
-const { data } = await client.images.generate({ model: "gpt-image-1", prompt: "a cat" });
+### 3. 安装后端依赖
+
+```bash
+cd backend
+uv sync --extra dev
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
 ```
 
-### 参数映射
+`dev` extra 提供 pytest 与 ruff；只装运行时依赖时用 `uv sync`。依赖锁定在 `backend/pyproject.toml` 与 `backend/uv.lock`。
 
-| 字段 | 说明 |
-| --- | --- |
-| `model` | 跨厂商模型名，后端按注册表解析到厂商+模式；也可显式传 `provider` / `mode` 覆盖 |
-| `prompt` | 字符串，或多模态数组 `[{ type: "text", text: "..." }]` |
-| `size` | `1024x1024` 等尺寸；模型不支持该尺寸时按比例换算（`1536x1024` → `3:2`），仍不支持则报 `unsupported_size` |
-| `quality` | 按模型能力校验，不支持则报 `unsupported_quality` |
-| `response_format` | `url` / `b64_json`；厂商只给直链时，服务端代为转成 base64 |
-| `n` / `seed` | 按模型能力上限截断 |
-| `reference_image` | 扩展字段：参考图（data URL / base64 / http URL） |
-| `reference_type` | 扩展字段：`character` / `general` |
-| `negative_prompt` / `negative_mode` | 扩展字段：负向提示词及其处理方式 |
-| `extra_body` | 扩展字段：合并进请求体的自定义 JSON |
+没有 `uv` 时使用标准 venv：
 
-### 模型注册表与能力矩阵
-
-`GET /v1/models` 聚合所有厂商的模型，每个条目带一份能力矩阵：
-
-```json
-{
-  "id": "dall-e-3",
-  "object": "model",
-  "owned_by": "openai",
-  "provider": "openai",
-  "mode": "images_generations",
-  "capabilities": {
-    "aspect": ["1024x1024", "1792x1024", "1024x1792", "auto"],
-    "quality": ["standard", "hd"],
-    "response_format": ["b64_json", "url"],
-    "seed": true, "optimizer": false, "reference": false,
-    "max_n": 9
-  }
-}
+```bash
+cd backend
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -e ".[dev]"
 ```
 
-能力是**模型级**的：`dall-e-3` 只支持 `1792×1024` 与 `standard/hd`，`gpt-image-1` 只支持 `1536×1024` 与 `low/medium/high`。页面的下拉框也会随当前模型自动切换选项。
+`just` 配方通过 `scripts/with_dev_env.sh` 调用 PATH 上的 `python3` / `python`，因此先激活虚拟环境，`just api` / `just worker` / `just migrate` 才会用到装有项目依赖的解释器。
 
-### 错误归一化
+### 4. 启动依赖服务与数据库迁移
 
-上游各家的错误结构统一成 OpenAI 信封，并额外给出 `retryable`，供上层决定重试还是换渠道：
-
-```json
-{
-  "error": {
-    "message": "size \"9999x9999\" 不被该模型支持，可用值：1024x1024, 1536x1024, 1024x1536, auto",
-    "type": "invalid_request_error",
-    "param": null,
-    "code": "unsupported_size"
-  }
-}
+```bash
+docker compose up -d productflow-postgres productflow-redis
+just migrate
 ```
 
-| type | 触发条件 | retryable |
-| --- | --- | --- |
-| `authentication_error` | 401、缺 Key | 否 |
-| `permission_error` | 403 | 否 |
-| `rate_limit_error` | 429 | 是 |
-| `quota_exceeded` | 402、余额/额度不足 | 否 |
-| `invalid_request_error` | 400、参数不支持 | 否 |
-| `content_policy_violation` | 内容审核拦截 | 否 |
-| `timeout` | 504、生成超时 | 是 |
-| `upstream_error` | 5xx、上游网络错误 | 是 |
-| `cancelled` | 客户端断开 | 否 |
+`just migrate` 等价于 `cd backend && alembic upgrade head`，需要 `DATABASE_URL` 指向已就绪的 PostgreSQL。迁移共 29 个版本，schema 权威是 Alembic；SQLAlchemy 的 `create_all` 不用于生产路径。
 
-### 渠道配置（channels.json）
+### 5. 启动本地开发环境
 
-统一端点按「模型 → 厂商/模式 → 渠道」解析实际要调用的接口与密钥。把 `server/channels.example.json` 复制成 `server/channels.json` 即可：
-
-```json
-{
-  "channels": [
-    {
-      "id": "openai-main",
-      "provider": "openai",
-      "mode": "images_generations",
-      "enabled": true,
-      "priority": 10,
-      "baseUrl": "https://api.openai.com",
-      "path": "/v1/images/generations",
-      "authHeader": "Authorization",
-      "authPrefix": "Bearer ",
-      "model": "gpt-image-1",
-      "apiKeyEnv": "OPENAI_API_KEY"
-    }
-  ]
-}
+```bash
+just dev
 ```
 
-密钥取值顺序：`channels.json` 的 `apiKey` → `apiKeyEnv` 指定的环境变量 → `.env` 里的厂商密钥。没有 `channels.json` 时退回 profile 自带的默认值。
+`just dev` 停止残留进程、启动 PostgreSQL 与 Redis、应用迁移，然后并行拉起 API、worker、Agent service 与 Web。分开运行时：
 
-同一个模型被多个厂商提供时，按 `priority` 选渠道（数值小的优先），`enabled: false` 的渠道不参与。
-
-## 已注册的厂商
-
-厂商定义放在 `shared/adapters/profiles.js`，**前后端共用同一份**：
-
-- 后端 `server/src/adapters/profiles.js` 直接 re-export，用它拼请求、解析响应；
-- 前端 `web/src/data/profiles.js` 也 import 同一份，用它渲染厂商/模式/比例/参数控件。
-
-好处是**后端没启动时，页面照样能列出厂商、正常填配置**（只有生成/历史/模型列表不可用，页面顶部会给出提示）。
-
-| 厂商 | 模式 | 端点 | 鉴权头 | 响应取值 |
-| --- | --- | --- | --- | --- |
-| MiniMax | `image-01` / `image-01-live` | `POST {base}/v1/image_generation` | `Authorization: Bearer` | `data.image_urls[]` / `data.images[]` |
-| OpenAI 兼容 | `gpt-image-1` / `dall-e-3` / 各类聚合网关 | `POST {base}/v1/images/generations` | `Authorization: Bearer` | `data[].url` / `data[].b64_json` |
-| 火山方舟（豆包 Seedream） | `doubao-seedream-*` | `POST {base}/images/generations` | `Authorization: Bearer` | `data[].url` |
-| SiliconFlow 硅基流动 | `Kolors` / `FLUX.1` 等 | `POST {base}/images/generations` | `Authorization: Bearer` | `data[].url` |
-| 智谱 CogView | `cogview-3-flash` / `cogview-4` | `POST {base}/images/generations` | `Authorization: Bearer` | `data[].url` |
-| 阿里百炼（通义万相） | `wanx-v1` / `wanx2.1-*` | `POST {base}/services/aigc/text2image/image-synthesis` | `Authorization: Bearer` | `output.results[].url` |
-| Stability AI | `stable-image-core` / `ultra` / `sd3.5` | `POST {base}/v2beta/stable-image/generate/{model}` | `Authorization: Bearer` | `image`（base64） |
-| Google Gemini | Imagen `:predict` | `POST {base}/v1beta/models/{model}:predict` | `x-goog-api-key` | `predictions[].bytesBase64Encoded` |
-| Google Gemini | 图像模型 `:generateContent` | `POST {base}/v1beta/models/{model}:generateContent` | `x-goog-api-key` | `candidates[].content.parts[].inlineData` |
-| 自定义 | 模板 | 任意 | 任意 | 任意（响应路径表达式） |
-
-> 各厂商的模型名更新比较频繁，列表里给的是常见值；下拉框支持直接输入，填错了也不影响。
-
-### 厂商差异的处理
-
-- **比例**：MiniMax 用 `aspect_ratio`；OpenAI 用 `size`（`1024x1024` / `1536x1024` / `1024x1536`）；Gemini 用 `aspectRatio`。
-- **负向提示词**：Imagen 原生支持 `parameters.negativePrompt`；MiniMax 可选 `negative_prompt` 字段（部分版本）或拼进 prompt；OpenAI 只能拼进 prompt。「负向提示词处理方式」下拉按厂商给出可选策略。
-- **response_format**：`gpt-image-1` 只返回 `b64_json` 且不接受该字段，适配器会自动剔除。
-- **参考图**：仅 MiniMax（`subject_reference`）和自定义模式支持，其余厂商自动隐藏该面板。
-
-## 扩展到新厂商
-
-两种方式，都不用改 UI：
-
-**A. 加一个内置 profile** —— 在 `server/src/adapters/profiles.js` 的 `PROFILES` 里加一项，声明 `defaults`（base/path/auth/model）、`aspectOptions`、`supports`（决定哪些参数控件显示）、`build(ctx)`（返回请求体）、`extract(json, ctx)`（返回图片数组）。前端会自动从 `GET /api/profiles` 拿到新厂商的表单结构。
-
-**B. 用「自定义」模式** —— 不改代码，在页面上填：
-- 请求路径：`/v1/images/generations`（支持 `{model}` 占位符）
-- 请求体模板（JSON 文本），占位符：`{{model}} {{prompt}} {{negative}} {{aspect}} {{n}} {{seed}} {{quality}} {{refBase64}}`
-- 响应取值路径：`data.image_urls` / `data[].url` / `predictions[].bytesBase64Encoded` / `data[0].b64_json`
-
-## 后端接口
-
-### 协议层
-
-| 方法 | 路径 | 说明 |
-| --- | --- | --- |
-| POST | `/v1/images/generations` | OpenAI 兼容的图像生成 |
-| GET | `/v1/models` | 跨厂商模型注册表 + 能力矩阵 |
-| GET | `/v1/providers` | 渠道列表（不含密钥） |
-| GET | `/v1/usage` | 用量统计 |
-
-### 扩展接口
-
-| 方法 | 路径 | 说明 |
-| --- | --- | --- |
-| GET | `/api/health` | 健康检查 |
-| GET | `/api/profiles` | 厂商 / 模式 / 参数选项元数据 |
-| POST | `/api/generate` | 页面用生成入口（适配层拼请求 → 转发 → 解析图片） |
-| GET / POST / DELETE | `/api/history` | 历史记录读取 / 新增 / 清空 |
-| DELETE | `/api/history/:id` | 删除单条历史 |
-| POST | `/api/proxy/*` | 通用转发（原 `proxy.js` 的等价物），需带 `x-upstream-base` 头 |
-| POST | `/api/discover-models` | 拉取厂商模型列表（`{ baseUrl, apiKey, authHeader, authPrefix }`） |
-| GET | `/api/agent/status` | AI Agent 是否已配置 |
-| POST | `/api/agent/fill` | 智能填表：一句描述 → 画面描述六栏 + 生成参数 |
-| POST | `/api/agent/storyboard` | 分镜拆解：一句描述 → N 格分镜 |
-| POST | `/api/agent/characters/generate` | 角色档案：一句描述 → 角色设定 |
-| GET / POST / DELETE | `/api/agent/characters` | 角色卡列表 / 保存 / 删除 |
-
-`POST /api/generate` 请求体：
-
-```jsonc
-{
-  "provider": "minimax",
-  "mode": "image_generation",
-  "config": {
-    "baseUrl": "https://api.minimaxi.com", "path": "/v1/image_generation",
-    "authHeader": "Authorization", "authPrefix": "Bearer ",
-    "model": "image-01", "apiKey": "sk-xxx",
-    "aspect": "1:1", "n": 1, "seed": "", "quality": "",
-    "responseFormat": "url", "optimizer": true,
-    "extraJson": "", "bodyTemplate": "", "respPath": ""
-  },
-  "prompt": "最终提示词",
-  "negative": "负向提示词原文",
-  "negativeMode": "inline | field | off",
-  "ref": { "type": "character", "base64": "..." }
-}
+```bash
+just api
+just worker
+just agent-service-run
+just web-dev
 ```
 
-响应：`{ ok, provider, mode, profile, items: [{ src, type }], duration, url, payload }`。
+这些配方都通过 `scripts/with_dev_env.sh` 加载 `.env.dev`。`just web-dev` 把 `/api/` 代理到 `http://127.0.0.1:${APP_PORT:-29282}`。
 
-## 服务端配置（`server/.env`）
+首次运行前需要安装两侧依赖：
 
-复制 `server/.env.example` 为 `server/.env`：
+```bash
+just web-install
+just agent-service-install
+```
 
-| 变量 | 默认 | 说明 |
-| --- | --- | --- |
-| `HOST` / `PORT` | `127.0.0.1` / `8787` | 监听地址 |
-| `CORS_ORIGIN` | `*` | 允许的前端来源 |
-| `MINIMAX_API_KEY` 等 | 空 | 服务端托管的 Key，前端留空时使用 |
-| `STUDIO_API_KEYS` | 空 | JSON，一次写全：`{"minimax":"sk-xxx"}` |
-| `GENERATE_TIMEOUT_MS` | `180000` | 单次生成超时 |
-| `ALLOWED_UPSTREAM_HOSTS` | 内置列表 | 通用代理的上游白名单 |
-| `ALLOW_ANY_UPSTREAM` | `0` | 置 `1` 放开代理白名单 |
-| `STRICT_UPSTREAM` | `0` | 置 `1` 时，适配器请求也必须命中白名单 |
-| `CHANNELS_FILE` | `channels.json` | 渠道配置文件路径 |
-| `DATA_DIR` | `data` | 历史记录与用量统计的落盘目录 |
-| `AGENT_BASE_URL` / `AGENT_PATH` | 空 / `/v1/chat/completions` | AI Agent 的 chat 接口（OpenAI 兼容） |
-| `AGENT_API_KEY` / `AGENT_MODEL` | 空 | Agent 的 Key 与模型名 |
-| `AGENT_VISION_MODEL` | 空 | 复盘用的视觉模型，留空则复用 `AGENT_MODEL` |
-| `AGENT_TEMPERATURE` / `AGENT_MAX_TOKENS` | `0.8` / `4096` | Agent 采样温度与单次输出上限 |
-| `AGENT_TIMEOUT_MS` | `120000` | Agent 单次请求超时 |
+默认开发地址：
 
-## 安全注意
+- API：`http://127.0.0.1:29282`
+- Agent service：`http://127.0.0.1:29284`
+- Web：`http://127.0.0.1:29283`
+- 后端健康检查：`http://127.0.0.1:29282/healthz`
 
-- 默认只监听 `127.0.0.1`。**不要**把带 Key 的实例直接暴露到公网。
-- 页面上填的 Key 会存在浏览器 localStorage（明文）；若不希望如此，把 Key 放进服务端 `.env`，前端留空即可。
-- 参考图会以 base64 整张上传，注意体积（>20MB 会被前端拒绝）。
-- 字段名以各厂商官方文档为准；接口升级时改对应 profile 的 `build` / `extract` 一处即可。
+不用 `just` 时，Python 侧的直接命令是：
 
-## legacy/
+```bash
+cd backend && uv run --extra dev alembic upgrade head
+cd backend && uv run --extra dev uvicorn productflow_backend.main:app --host 127.0.0.1 --port 29282 --reload
+cd backend && uv run --extra dev dramatiq productflow_backend.workers
+```
 
-`legacy/` 里是改造前的 `index.html`、`proxy.js`、`smoke-test.js`，仅作对照保留，不再维护。
+### 6. justfile 命令一览
+
+| 命令 | 作用 |
+|---|---|
+| `just migrate` | 应用 Alembic schema |
+| `just api` | 启动 FastAPI（`${APP_PORT:-29282}`） |
+| `just worker` | 启动 Dramatiq worker（2 进程 × 4 线程） |
+| `just api-test` | 完整后端门禁 |
+| `just api-test-file <path>` | 单文件聚焦回归 |
+| `just api-test-live-providers` | 真实供应商门（opt-in） |
+| `just web-install` / `web-dev` / `web-build` / `web-test` / `web-lint` / `web-preview-prod` | 前端依赖安装、开发服务器、构建与包体预算、测试、lint、预览 |
+| `just agent-service-install` / `-run` / `-test` / `-check-contracts` / `-generate-contracts` | Agent 服务依赖、运行、测试与合同产物 |
+| `just agent-evals-*` | Agent 评测层，多数需要真实模型，属 opt-in |
+| `just dev` / `just dev-stop` | 一键开发栈与残留进程清理 |
+| `just staging-up` / `just staging-down` | 多副本 staging 栈 |
+| `just docs-check` | 文档契约检查 |
+| `just gate` | 本地完整门禁：`docs-check` + `api-test` + `web-test` + `web-lint` + `web-build` |
+| `just release-*` | 发行脚本 |
+| `just wipe-dev-data` / `just seed-dev-providers` | 开发数据清理与供应商种子 |
+
+没有独立的 dispatcher 配方：业务恢复在 API 启动钩子与 worker 启动入口执行。
+
+## 常用验证
+
+本地完整门禁是一个命令：
+
+```bash
+just gate
+```
+
+`just gate` 依次执行 `just docs-check`、`just api-test`、`just web-test`、`just web-lint`、`just web-build`。单独跑其中一项：
+
+```bash
+just docs-check
+just api-test
+just web-test
+just web-lint
+just web-build
+just agent-service-test
+```
+
+后端测试在没有 `DATABASE_URL` 时跳过需要 PostgreSQL 的用例；当前 `backend/tests/conftest.py` 用每测试独立的 SQLite 文件与本地临时 storage 目录运行。依赖真实 provider 的门是显式 opt-in：
+
+```bash
+just api-test-live-providers
+```
+
+浏览器级真实出图 gate 需要跑通全栈并在设置页绑定真实供应商，当前后端接口尚未补齐，因此不可执行。
+
+## 发布脚本
+
+```bash
+just release-dry-run
+just release
+just release-build-images
+just release-pack
+just release-backup
+just release-restore
+just release-upgrade
+```
+
+`release-build-images` 构建三个镜像：`backend/Dockerfile`（Python 后端与 worker）、`agent-service/Dockerfile`（Node Agent）、`web/Dockerfile`（React 构建产物 + nginx）。发行合同与备份恢复 runbook 见 [release/README.md](release/README.md)。
+
+## 主要 API 资源
+
+Python 后端当前提供的端点按前缀分布：
+
+| 前缀 | 端点数 | 说明 |
+|---|---|---|
+| `/api/products` | 16 | 商品 CRUD、参考图上传、工作流 DAG 读写、运行与取消 |
+| `/api/settings` | 13 | 运行时配置、供应商档案与用途绑定、导入导出 |
+| `/api/image-sessions` | 12 | 连续生图会话、生成任务、取消重试、转入商品 |
+| `/api/workflow-nodes` | 5 | 节点编辑、文案、图片与图片源绑定 |
+| `/api/auth` | 3 | 会话创建、读取与注销 |
+| `/api/workflow` | 3 | 画布模板与用户模板组 |
+| `/api/gallery` | 2 | 生成图库 |
+| `/api/copy-sets` | 2 | 文案确认 |
+| `/api/source-assets` | 2 | 源图下载与删除 |
+| `/api/generation-queue` | 1 | 生成队列总览 |
+| `/api/image-session-assets` | 1 | 会话素材下载 |
+| `/api/workflow-edges` | 1 | 连线删除 |
+| `/api/posters` | 1 | 海报下载 |
+| 合计 | 62 | 另有 `GET /healthz` 健康检查 |
+
+契约快照 `contracts/http-routes.json` 记录 241 条路由（`/api/v2` 68、`/api/internal` 56、`/api/v3` 38、`/api/media-library` 21、`/api/ops` 13、`/api/image-sessions` 12、`/api/settings` 11、`/api/auth` 8、`/api/account` 7、根 4 等），是迁移期的对齐目标。P6 的漂移回归要求 Python 路由注册表覆盖该快照。
+
+与快照逐条重合的是 27 个端点：`/api/auth` 3、`/api/settings` 11、`/api/image-sessions` 11、`/api/image-session-assets` 1、`/api/generation-queue` 1。其余 35 个端点属于 v0.1.0 期的接口族（`/api/products`、`/api/gallery`、`/api/workflow`、`/api/workflow-nodes`、`/api/workflow-edges`、`/api/copy-sets`、`/api/source-assets`、`/api/posters`，以及 3 条不在快照内的会话与设置端点），这些路径不在 241 条快照内。
+
+## 开源与安全
+
+- License：MIT，见 [LICENSE](LICENSE)。
+- 贡献指南：[CONTRIBUTING.md](CONTRIBUTING.md)。
+- 安全报告：[SECURITY.md](SECURITY.md)。
+- 上游致谢：本仓库的业务后端与前端源自开源项目 [yuqie6/ProductFlow](https://github.com/yuqie6/ProductFlow)（MIT License），Copyright (c) 2026 ProductFlow contributors。上游许可与归属在本仓库继续适用。
+- 不要提交 `.env`、`web/.env`、storage、构建产物、缓存、日志或数据库 dump。
+- Provider API key 只放在私有配置中。
+
+ProductFlow 在开发过程中使用 OpenAI Codex。感谢 [LinuxDo](https://linux.do) 社区。

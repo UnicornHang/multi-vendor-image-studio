@@ -1,11 +1,64 @@
-node_modules/
-dist/
-.vite/
-.env
-server/data/
-server/data-*/
-server/channels.json
-*.log
 .DS_Store
-.vscode/
-.idea/
+.env
+.env.bak-*
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.debug/
+.release/
+dist/
+build/
+node_modules/
+*.egg-info/
+*.tsbuildinfo
+*.log
+storage-dev/
+web/node_modules/
+web/dist/
+web/playwright-report/
+web/test-results/
+web/blob-report/
+.env.dev
+agent-service/data/
+agent-evolution-traces/
+# Method-pack dumps named aegis/ at any path, including docs/archive/aegis/.
+aegis/
+# Root-level .agents/ and .codex/ helper definitions should be visible to git;
+# keep only generated/runtime output and local overrides out of source control.
+.agents/**/.cache/
+.agents/**/node_modules/
+.agents/**/*.local.*
+.codex/logs/
+.codex/sessions/
+.codex/tmp/
+.codex/**/*.local.*
+.codex/**/*.py[cod]
+# Cursor local state. Track project rules and skills.
+.cursor/*
+!.cursor/rules/
+!.cursor/rules/**
+!.cursor/skills/
+!.cursor/skills/**
+
+# Antigravity CLI local state
+.antigravitycli/
+
+# Grok local skills and session state
+.grok/
+
+# Local AI memory
+.ai_memory/
+
+# Backend virtualenv and local runtime artifacts
+/backend/.venv/
+/backend/storage-dev/
+/backend/storage-*/
+/backend/**/*.egg-info/
+/backend/src/*.egg-info/
+.vite/
+
+# Legacy Vue/Node runtime state from the archived workspace.
+legacy/node-vue/

@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from productflow_backend.config import get_settings
+from productflow_backend.config import Settings, get_settings
 from productflow_backend.infrastructure.db.models import Base
 from productflow_backend.infrastructure.db.session import get_engine, get_session_factory
 
@@ -15,6 +15,11 @@ from productflow_backend.infrastructure.db.session import get_engine, get_sessio
 def configured_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     database_path = tmp_path / "test.db"
     storage_root = tmp_path / "storage"
+    # Tests are hermetic: a developer's repo-root .env must not change test behaviour.
+    # Settings reads ("../.env", ".env"), and pytest runs from backend/, so the repo-root file
+    # is visible. Env vars set below still take precedence over the file, but any value the
+    # fixture does not pin would otherwise leak in.
+    monkeypatch.setitem(Settings.model_config, "env_file", ())
     monkeypatch.setenv("ADMIN_ACCESS_KEY", "super-secret-admin-key")
     monkeypatch.setenv("SETTINGS_ACCESS_TOKEN", "super-secret-settings-token")
     monkeypatch.setenv("SESSION_SECRET", "super-secret-session-key-123")

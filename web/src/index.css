@@ -1,0 +1,897 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ── 深色模式语义 token 覆盖 ──
+   `@theme` 只在默认（亮）值上声明 token 名并生成 utility；
+   深色下覆盖同名变量，`.dark` 内的 utility 自动取新值。 */
+.dark {
+  --color-surface-panel: var(--color-surface-raised);
+  --color-surface-inverse-fg: var(--color-surface-base);
+  --color-surface-base: rgb(2 6 23);
+  --color-surface-raised: rgb(15 23 42);
+  --color-surface-subtle: rgb(30 41 59);
+  --color-surface-inverse: rgb(248 250 252);
+  --color-media-backdrop: rgb(2 6 23);
+
+  --color-border-l1: rgb(51 65 85);
+  --color-border-l2: rgb(30 41 59);
+  --color-border-l3: rgb(71 85 105);
+
+  --color-text-primary: rgb(226 232 240);
+  --color-text-secondary: rgb(148 163 184);
+  --color-text-muted: rgb(100 116 139);
+  --color-text-tertiary: rgb(100 116 139);
+
+  --color-accent: rgb(139 92 246);
+  --color-accent-strong: rgb(167 139 250);
+  --color-accent-soft: rgb(30 27 75);
+  --color-accent-fg: rgb(255 255 255);
+
+  --color-overlay: rgb(2 6 23 / 0.64);
+  --color-focus-ring: rgb(167 139 250 / 0.55);
+
+  --color-state-success-soft: rgb(16 185 129 / 0.16);
+  --color-state-warning-soft: rgb(245 158 11 / 0.16);
+  --color-state-error-soft: rgb(239 68 68 / 0.16);
+  --color-state-frozen: rgb(148 163 184);
+  --color-state-frozen-soft: rgb(148 163 184 / 0.16);
+
+  --color-kind-product: rgb(216 180 254);
+  --color-kind-product-soft: rgb(88 28 135 / 0.35);
+  --color-kind-product-border: rgb(168 85 247 / 0.4);
+  --color-kind-asset: rgb(165 180 252);
+  --color-kind-asset-soft: rgb(49 46 129 / 0.45);
+  --color-kind-asset-border: rgb(99 102 241 / 0.42);
+  --color-kind-brief: rgb(253 164 175);
+  --color-kind-brief-soft: rgb(136 19 55 / 0.38);
+  --color-kind-brief-border: rgb(244 63 94 / 0.4);
+  --color-kind-visual: rgb(196 181 253);
+  --color-kind-visual-soft: rgb(76 29 149 / 0.4);
+  --color-kind-visual-border: rgb(139 92 246 / 0.42);
+  --color-kind-prompt: rgb(252 211 77);
+  --color-kind-prompt-soft: rgb(120 53 15 / 0.38);
+  --color-kind-prompt-border: rgb(245 158 11 / 0.42);
+  --color-kind-image: rgb(103 232 249);
+  --color-kind-image-soft: rgb(22 78 99 / 0.42);
+  --color-kind-image-border: rgb(6 182 212 / 0.42);
+
+  --color-port-source: rgb(226 232 240);
+  --color-port-target: rgb(148 163 184);
+  --color-port-ring: rgb(15 23 42);
+  --color-port-valid: rgb(52 211 153);
+  --color-port-valid-soft: rgb(6 78 59 / 0.7);
+  --color-port-invalid: rgb(248 113 113);
+  --color-port-invalid-soft: rgb(127 29 29 / 0.55);
+
+  --color-edge-default: rgb(100 116 139);
+  --color-edge-active: rgb(148 163 184);
+  --color-edge-selected: rgb(226 232 240);
+  --color-edge-receded: rgb(148 163 184 / 0.28);
+  --color-edge-proposal: rgb(139 92 246);
+
+  --color-canvas-dot: rgb(148 163 184 / 0.35);
+  --color-canvas-minimap-node: rgb(167 139 250);
+  --color-canvas-minimap-group: rgb(148 163 184);
+
+  --shadow-elev-1: 0 1px 2px rgb(0 0 0 / 0.28);
+  --shadow-elev-2: 0 8px 20px rgb(0 0 0 / 0.28);
+  --shadow-elev-3: 0 24px 48px rgb(0 0 0 / 0.4);
+}
+
+@theme {
+  --color-surface-panel: var(--color-surface-raised);
+  --color-surface-inverse-fg: var(--color-surface-base);
+  --color-state-success-fg: #fff;
+  --color-state-error-fg: #fff;
+  --font-sans: "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+
+  /* ── 语义表面（surface）── */
+  --color-surface-base: rgb(248 250 252);
+  --color-surface-raised: rgb(255 255 255);
+  --color-surface-subtle: rgb(241 245 249);
+  --color-surface-inverse: rgb(15 23 42);
+  --color-media-backdrop: rgb(2 6 23);
+
+  /* ── 边框层级 ── */
+  --color-border-l1: rgb(226 232 240);
+  --color-border-l2: rgb(228 228 231);
+  --color-border-l3: rgb(203 213 225);
+
+  /* ── 文本层级 ── */
+  --color-text-primary: rgb(15 23 42);
+  --color-text-secondary: rgb(71 85 105);
+  --color-text-muted: rgb(100 116 139);
+  --color-text-tertiary: rgb(100 116 139);
+
+  /* ── accent（indigo → violet）── */
+  --color-accent: rgb(99 102 241);
+  --color-accent-strong: rgb(79 70 229);
+  --color-accent-soft: rgb(238 242 255);
+  --color-accent-fg: rgb(255 255 255);
+
+  /* ── 状态色 ── */
+  --color-state-success: rgb(16 185 129);
+  --color-state-warning: rgb(245 158 11);
+  --color-state-error: rgb(239 68 68);
+  --color-state-success-soft: rgb(16 185 129 / 0.12);
+  --color-state-warning-soft: rgb(245 158 11 / 0.14);
+  --color-state-error-soft: rgb(239 68 68 / 0.12);
+  --color-state-frozen: rgb(71 85 105);
+  --color-state-frozen-soft: rgb(71 85 105 / 0.14);
+
+  --color-overlay: rgb(15 23 42 / 0.5);
+  --color-focus-ring: rgb(99 102 241 / 0.45);
+
+  /* ── 节点类型色（扫读，不是第二套 accent）── */
+  --color-kind-product: rgb(126 34 206);
+  --color-kind-product-soft: rgb(250 245 255);
+  --color-kind-product-border: rgb(233 213 255);
+  --color-kind-asset: rgb(67 56 202);
+  --color-kind-asset-soft: rgb(238 242 255);
+  --color-kind-asset-border: rgb(199 210 254);
+  --color-kind-brief: rgb(190 18 60);
+  --color-kind-brief-soft: rgb(255 241 242);
+  --color-kind-brief-border: rgb(254 205 211);
+  --color-kind-visual: rgb(109 40 217);
+  --color-kind-visual-soft: rgb(245 243 255);
+  --color-kind-visual-border: rgb(221 214 254);
+  --color-kind-prompt: rgb(180 83 9);
+  --color-kind-prompt-soft: rgb(255 251 235);
+  --color-kind-prompt-border: rgb(253 230 138);
+  --color-kind-image: rgb(14 116 144);
+  --color-kind-image-soft: rgb(236 254 255);
+  --color-kind-image-border: rgb(165 243 252);
+
+  /* ── 端口 / 边 / 小地图 ── */
+  --color-port-source: rgb(51 65 85);
+  --color-port-target: rgb(100 116 139);
+  --color-port-ring: rgb(255 255 255);
+  --color-port-valid: rgb(4 120 87);
+  --color-port-valid-soft: rgb(209 250 229);
+  --color-port-invalid: rgb(220 38 38);
+  --color-port-invalid-soft: rgb(254 226 226);
+
+  --color-edge-default: rgb(100 116 139);
+  --color-edge-active: rgb(71 85 105);
+  --color-edge-selected: rgb(51 65 85);
+  --color-edge-receded: rgb(148 163 184 / 0.28);
+  --color-edge-proposal: rgb(99 102 241);
+
+  --color-canvas-dot: rgb(148 163 184);
+  --color-canvas-minimap-node: rgb(165 180 252);
+  --color-canvas-minimap-group: rgb(148 163 184);
+
+  /* ── 圆角档 ── */
+  --radius-control: 0.5rem;
+  --radius-panel: 0.75rem;
+  --radius-surface: 1rem;
+
+  /* ── 阴影档 ── */
+  --shadow-elev-1: 0 1px 2px rgb(15 23 42 / 0.06);
+  --shadow-elev-2: 0 6px 16px rgb(15 23 42 / 0.08);
+  --shadow-elev-3: 0 20px 44px rgb(15 23 42 / 0.14);
+
+  /* ── 层级 ── */
+  --z-index-toolbar: 30;
+  --z-index-dropdown: 50;
+  --z-index-dialog: 90;
+  --z-index-toast: 100;
+
+  /* ── 缓动与时长 ── */
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --duration-fast: 120ms;
+  --duration-slow: 240ms;
+
+  /* ── 密度定档：面板内边距 / 表单行高 / 标签字号 ── */
+  --spacing-panel: 0.875rem;
+  --spacing-form-row: 2.25rem;
+  --text-label: 0.6875rem;
+  --text-label--line-height: 1rem;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+html {
+  overflow-y: auto;
+  scrollbar-color: rgb(148 163 184 / 0.75) rgb(241 245 249);
+  scrollbar-gutter: auto;
+}
+
+@media (min-width: 768px) {
+  html {
+    overflow-y: scroll;
+    scrollbar-gutter: stable;
+  }
+}
+
+html::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+
+html::-webkit-scrollbar-track {
+  background: rgb(241 245 249);
+}
+
+html::-webkit-scrollbar-thumb {
+  border: 3px solid rgb(241 245 249);
+  border-radius: 999px;
+  background: rgb(100 116 139 / 0.8);
+}
+
+html::-webkit-scrollbar-thumb:hover {
+  background: rgb(71 85 105 / 0.92);
+}
+
+body {
+  margin: 0;
+  background: var(--color-surface-base);
+  color: var(--color-text-primary);
+}
+
+button,
+input,
+textarea {
+  font-family: inherit;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+:root.dark {
+  color-scheme: dark;
+  scrollbar-color: rgb(148 163 184 / 0.72) rgb(15 23 42);
+}
+
+:root.dark::-webkit-scrollbar-track {
+  background: rgb(15 23 42);
+}
+
+:root.dark::-webkit-scrollbar-thumb {
+  border-color: rgb(15 23 42);
+  background: rgb(148 163 184 / 0.66);
+}
+
+:root.dark::-webkit-scrollbar-thumb:hover {
+  background: rgb(203 213 225 / 0.78);
+}
+
+.image-chat-history-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.image-chat-history-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.product-create-scrollbar {
+  scrollbar-color: rgb(148 163 184 / 0.65) rgb(226 232 240 / 0.7);
+  scrollbar-width: thin;
+}
+
+.product-create-scrollbar::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+
+.product-create-scrollbar::-webkit-scrollbar-track {
+  border-radius: 999px;
+  background: rgb(226 232 240 / 0.7);
+}
+
+.product-create-scrollbar::-webkit-scrollbar-thumb {
+  border: 3px solid rgb(226 232 240 / 0.7);
+  border-radius: 999px;
+  background: rgb(100 116 139 / 0.78);
+}
+
+.product-create-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgb(71 85 105 / 0.88);
+}
+
+:root.dark .product-create-scrollbar {
+  scrollbar-color: rgb(148 163 184 / 0.72) rgb(15 23 42 / 0.92);
+}
+
+:root.dark .product-create-scrollbar::-webkit-scrollbar-track {
+  background: rgb(15 23 42 / 0.92);
+}
+
+:root.dark .product-create-scrollbar::-webkit-scrollbar-thumb {
+  border-color: rgb(15 23 42 / 0.92);
+  background: rgb(148 163 184 / 0.66);
+}
+
+:root.dark .product-create-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgb(203 213 225 / 0.78);
+}
+
+.mobile-generation-sheet[data-vaul-drawer] {
+  transition-duration: 180ms !important;
+  animation-duration: 180ms !important;
+}
+
+.mobile-generation-sheet[data-vaul-drawer][data-state="open"] {
+  will-change: auto !important;
+}
+
+.workflow-canvas-controls {
+  overflow: hidden;
+  border: 1px solid var(--color-border-l1);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--color-surface-raised) 92%, transparent);
+  box-shadow: var(--shadow-elev-1);
+  backdrop-filter: blur(12px);
+}
+
+.workflow-canvas-minimap {
+  overflow: hidden;
+  border: 1px solid var(--color-border-l1);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-elev-1);
+  background: color-mix(in srgb, var(--color-surface-raised) 92%, transparent);
+}
+
+.graph-shot-filmstrip {
+  background: color-mix(in srgb, var(--color-surface-base) 88%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--color-border-l1) 76%, transparent);
+  box-shadow: 0 -10px 28px color-mix(in srgb, var(--color-surface-base) 48%, transparent);
+}
+
+.graph-shot-filmstrip::before {
+  position: absolute;
+  inset: -14px 0 auto;
+  height: 14px;
+  pointer-events: none;
+  content: "";
+  background: linear-gradient(to top, color-mix(in srgb, var(--color-surface-base) 54%, transparent), transparent);
+}
+
+@media (max-width: 1023px) {
+  [data-agent-workbench-work-area]:has([data-graph-shot-filmstrip][data-visible="true"]) > [data-product-workbench-drawer-handle] {
+    bottom: calc(124px + 0.75rem);
+  }
+}
+
+@media (max-width: 639px) {
+  [data-agent-workbench-work-area]:has([data-graph-shot-filmstrip][data-visible="true"]) > [data-product-workbench-drawer-handle] {
+    bottom: calc(116px + 0.75rem);
+  }
+}
+
+.image-preview-surface {
+  background-color: var(--color-surface-subtle);
+  background-image: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--color-surface-raised) 72%, transparent) 25%,
+    transparent 25%,
+    transparent 50%,
+    color-mix(in srgb, var(--color-surface-raised) 72%, transparent) 50%,
+    color-mix(in srgb, var(--color-surface-raised) 72%, transparent) 75%,
+    transparent 75%,
+    transparent 100%
+  );
+  background-size: 16px 16px;
+}
+
+.dark .workflow-canvas-controls,
+.dark .workflow-canvas-minimap {
+  box-shadow: var(--shadow-elev-2);
+}
+
+@keyframes shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.animate-shimmer {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--color-surface-subtle);
+  border-radius: var(--radius-control);
+}
+
+.animate-shimmer::after {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  transform: translateX(-100%);
+  background-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--color-surface-raised) 72%, transparent) 45%,
+    transparent 100%
+  );
+  animation: shimmer 1.8s infinite;
+  content: "";
+}
+
+@keyframes status-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.86;
+  }
+}
+
+.animate-status-pulse {
+  animation: status-pulse 2.4s infinite var(--ease-in-out);
+}
+
+@keyframes node-reveal {
+  0% {
+    transform: translate3d(0, 4px, 0);
+    opacity: 0;
+  }
+
+  100% {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+}
+
+.animate-node-reveal {
+  animation: node-reveal var(--duration-slow) var(--ease-in-out) forwards;
+}
+
+@keyframes agent-start-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes agent-start-float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(var(--agent-start-rotate));
+  }
+
+  50% {
+    transform: translate3d(0, -5px, 0) rotate(var(--agent-start-rotate));
+  }
+}
+
+@keyframes agent-start-scan {
+  0% {
+    opacity: 0;
+    transform: translateX(-140%);
+  }
+
+  25%,
+  65% {
+    opacity: 0.5;
+  }
+
+  100% {
+    opacity: 0;
+    transform: translateX(430%);
+  }
+}
+
+.agent-start-preview {
+  animation: agent-start-enter 420ms var(--ease-in-out) both;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-surface-raised) 80%, transparent);
+}
+
+.agent-start-grid {
+  opacity: 0.55;
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--color-border-l1) 72%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--color-border-l1) 72%, transparent) 1px, transparent 1px);
+  background-size: 24px 24px;
+  mask-image: linear-gradient(to bottom, rgb(0 0 0 / 0.78), transparent 92%);
+}
+
+.agent-start-beam {
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--color-accent) 18%, transparent), transparent);
+  animation: agent-start-scan 5s ease-in-out 900ms infinite;
+}
+
+.agent-start-image {
+  --agent-start-rotate: 0deg;
+  position: absolute;
+  top: 24px;
+  width: clamp(5.25rem, 27%, 7rem);
+  aspect-ratio: 4 / 5;
+  overflow: hidden;
+  border: 3px solid var(--color-surface-raised);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-elev-2);
+  animation: agent-start-float 5.4s ease-in-out infinite;
+}
+
+.agent-start-image-left {
+  --agent-start-rotate: -5deg;
+  left: 9%;
+  animation-delay: -1.2s;
+}
+
+.agent-start-image-center {
+  left: 50%;
+  z-index: 2;
+  width: clamp(6rem, 31%, 8rem);
+  transform: translateX(-50%);
+  animation-name: agent-start-center-float;
+  animation-delay: -2.8s;
+}
+
+@keyframes agent-start-center-float {
+  0%,
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+
+  50% {
+    transform: translate3d(-50%, -6px, 0);
+  }
+}
+
+.agent-start-image-right {
+  --agent-start-rotate: 5deg;
+  right: 9%;
+  animation-delay: -4s;
+}
+
+.agent-start-node::before,
+.agent-start-node::after {
+  position: absolute;
+  inset: -7px;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 30%, transparent);
+  border-radius: 999px;
+  content: "";
+  animation: status-pulse 2.4s var(--ease-in-out) infinite;
+}
+
+.agent-start-node::after {
+  inset: -13px;
+  opacity: 0.45;
+  animation-delay: -1.2s;
+}
+
+.agent-start-copy {
+  animation: agent-start-enter 420ms var(--ease-in-out) 100ms both;
+}
+
+.glass-inspector {
+  color: var(--color-text-primary);
+  background-color: color-mix(in srgb, var(--color-surface-raised) 92%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-border-l1) 88%, transparent);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+}
+
+.config-bubble {
+  background-color: var(--color-surface-raised);
+  border: 1px solid var(--color-border-l1);
+  box-shadow: var(--shadow-elev-1);
+}
+
+.glass-empty-state {
+  background: var(--color-surface-subtle);
+  border: 1px dashed var(--color-border-l1);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-elev-1);
+  transition: border-color var(--duration-fast) var(--ease-in-out);
+}
+
+.glass-empty-state:hover {
+  border-color: var(--color-accent);
+}
+
+.copy-editor-card {
+  position: relative;
+  background-color: var(--color-surface-raised);
+  border: 1px solid var(--color-border-l1);
+  border-left: 3px solid var(--color-accent);
+  border-radius: 14px;
+  box-shadow: var(--shadow-elev-1);
+}
+.copy-editor-item {
+  border-left: 2px solid var(--color-accent);
+  padding-left: 0.75rem;
+}
+.copy-add-field {
+  color: var(--color-accent-strong);
+  background-color: var(--color-accent-soft);
+  border: 1px solid var(--color-border-l1);
+  box-shadow: var(--shadow-elev-1);
+  transition: transform 0.2s ease, border-color 0.2s ease, background-color 0.2s ease, color 0.2s ease;
+}
+.copy-add-field:hover {
+  color: var(--color-accent);
+  background-color: var(--color-accent-soft);
+  border-color: var(--color-accent);
+  transform: translateY(-1px);
+}
+
+/* Assistant transcript typography: quiet prose, explicit code surfaces, and
+   predictable wrapping for model output in both the workbench and Agent dock. */
+.agent-assistant-reply {
+  display: inline-block;
+  max-width: 100%;
+  border-radius: 20px;
+  padding: 0.85rem 1.05rem;
+  background: color-mix(in srgb, var(--color-surface-subtle) 62%, var(--color-border-l1));
+  color: var(--color-text-primary);
+  font-size: 15px;
+  line-height: 1.75;
+}
+
+.agent-typing-bubble {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2.5rem;
+  padding: 0.65rem 0.95rem;
+}
+
+.agent-live-process {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.05rem 0 0.15rem 0.85rem;
+  border-left: 1.5px solid color-mix(in srgb, var(--color-accent) 36%, var(--color-border-l2));
+}
+
+.agent-thinking-live {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.agent-live-dot {
+  display: block;
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 999px;
+  background: var(--color-accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-accent) 16%, transparent);
+  animation: agent-live-dot 1.2s var(--ease-in-out) infinite;
+}
+
+@keyframes agent-live-dot {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  50% {
+    opacity: 0.55;
+    transform: scale(0.82);
+  }
+}
+
+.agent-thinking-stream {
+  max-height: 9.75rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12.5px;
+  font-style: italic;
+  line-height: 1.7;
+  color: var(--color-text-muted);
+  mask-image: linear-gradient(to bottom, transparent, rgb(0 0 0) 0.7rem, rgb(0 0 0) calc(100% - 0.7rem), transparent);
+}
+
+.agent-process-tool {
+  min-width: 0;
+  color: var(--color-text-muted);
+}
+
+.agent-stream-caret {
+  display: inline-block;
+  width: 2px;
+  height: 0.95em;
+  margin-left: 0.12em;
+  vertical-align: -0.08em;
+  border-radius: 1px;
+  background: var(--color-accent);
+  animation: agent-caret 1s steps(1, end) infinite;
+}
+
+@keyframes agent-caret {
+  0%,
+  49% {
+    opacity: 1;
+  }
+
+  50%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes agent-typing {
+  0%,
+  80%,
+  100% {
+    opacity: 0.28;
+    transform: translate3d(0, 0, 0);
+  }
+
+  40% {
+    opacity: 1;
+    transform: translate3d(0, -2px, 0);
+  }
+}
+
+.agent-typing-dot {
+  display: block;
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 999px;
+  background: var(--color-text-muted);
+  animation: agent-typing 1.05s var(--ease-in-out) infinite;
+}
+
+.agent-typing-dot:nth-child(2) {
+  animation-delay: 0.16s;
+}
+
+.agent-typing-dot:nth-child(3) {
+  animation-delay: 0.32s;
+}
+
+.agent-markdown {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--color-text-primary);
+}
+
+.agent-markdown> :first-child {
+  margin-top: 0;
+}
+
+.agent-markdown> :last-child {
+  margin-bottom: 0;
+}
+
+.agent-markdown p,
+.agent-markdown ul,
+.agent-markdown ol,
+.agent-markdown blockquote,
+.agent-markdown pre,
+.agent-markdown table {
+  margin: 0.7rem 0;
+}
+
+.agent-markdown p {
+  white-space: pre-wrap;
+}
+
+.agent-markdown h1,
+.agent-markdown h2,
+.agent-markdown h3 {
+  margin: 1.1rem 0 0.5rem;
+  color: var(--color-text-primary);
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.agent-markdown h1 {
+  font-size: 1.2rem;
+}
+
+.agent-markdown h2 {
+  font-size: 1.05rem;
+}
+
+.agent-markdown h3 {
+  font-size: 0.98rem;
+}
+
+.agent-markdown ul,
+.agent-markdown ol {
+  padding-left: 1.35rem;
+}
+
+.agent-markdown li+li {
+  margin-top: 0.25rem;
+}
+
+.agent-markdown a {
+  color: var(--color-accent-strong);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 38%, transparent);
+  text-underline-offset: 3px;
+}
+
+.agent-markdown a:hover {
+  text-decoration-color: currentColor;
+}
+
+.agent-markdown blockquote {
+  border-left: 2px solid var(--color-border-l3);
+  padding-left: 0.9rem;
+  color: var(--color-text-secondary);
+}
+
+.agent-markdown code {
+  border-radius: 5px;
+  background: var(--color-surface-subtle);
+  padding: 0.12rem 0.35rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  font-size: 0.86em;
+}
+
+.agent-markdown pre {
+  overflow-x: auto;
+  border: 1px solid var(--color-border-l2);
+  border-radius: 10px;
+  background: rgb(15 23 42 / 0.045);
+  padding: 0.8rem 0.95rem;
+  line-height: 1.55;
+}
+
+.agent-markdown pre code {
+  display: block;
+  overflow-wrap: normal;
+  background: transparent;
+  padding: 0;
+  white-space: pre;
+}
+
+.agent-markdown hr {
+  margin: 1rem 0;
+  border: 0;
+  border-top: 1px solid var(--color-border-l1);
+}
+
+.agent-markdown table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 0.9em;
+}
+
+.agent-markdown th,
+.agent-markdown td {
+  border: 1px solid var(--color-border-l2);
+  padding: 0.4rem 0.65rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.agent-markdown th {
+  background: var(--color-surface-subtle);
+  font-weight: 650;
+}
+
+.dark .agent-markdown pre {
+  background: rgb(2 6 23 / 0.52);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

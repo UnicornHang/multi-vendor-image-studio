@@ -1,3 +1,54 @@
+x-productflow-backend-env: &productflow-backend-env
+  APP_ENV: ${APP_ENV:-production}
+  APP_HOST: 0.0.0.0
+  APP_PORT: 29280
+  BACKEND_CORS_ORIGINS: ${BACKEND_CORS_ORIGINS:-http://localhost:29281,http://127.0.0.1:29281}
+  SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+  ADMIN_ACCESS_KEY: ${ADMIN_ACCESS_KEY:?set ADMIN_ACCESS_KEY in .env}
+  SETTINGS_ACCESS_TOKEN: ${SETTINGS_ACCESS_TOKEN:?set SETTINGS_ACCESS_TOKEN in .env}
+  SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET in .env}
+  ADMIN_ACCESS_REQUIRED: ${ADMIN_ACCESS_REQUIRED:-true}
+  DELETION_ENABLED: ${DELETION_ENABLED:-false}
+  DATABASE_URL: postgresql+psycopg://productflow:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@productflow-postgres:5432/productflow
+  REDIS_URL: redis://productflow-redis:6379/0
+  STORAGE_ROOT: /app/storage
+  LOG_DIR: /app/storage/logs
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  LOG_FORMAT: ${LOG_FORMAT:-console}
+  LOG_MAX_BYTES: ${LOG_MAX_BYTES:-10485760}
+  LOG_BACKUP_COUNT: ${LOG_BACKUP_COUNT:-5}
+  LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-14}
+  # Migration-only provider env input. New runtime provider config lives in provider_profiles/provider_bindings.
+  TEXT_PROVIDER_KIND: ${TEXT_PROVIDER_KIND:-mock}
+  TEXT_API_KEY: ${TEXT_API_KEY:-}
+  TEXT_BASE_URL: ${TEXT_BASE_URL:-}
+  TEXT_BRIEF_MODEL: ${TEXT_BRIEF_MODEL:-gpt-4o}
+  TEXT_COPY_MODEL: ${TEXT_COPY_MODEL:-gpt-4o}
+  IMAGE_PROVIDER_KIND: ${IMAGE_PROVIDER_KIND:-mock}
+  IMAGE_API_KEY: ${IMAGE_API_KEY:-}
+  IMAGE_BASE_URL: ${IMAGE_BASE_URL:-}
+  IMAGE_GENERATE_MODEL: ${IMAGE_GENERATE_MODEL:-gpt-5.4}
+  IMAGE_RESPONSES_BACKGROUND_ENABLED: ${IMAGE_RESPONSES_BACKGROUND_ENABLED:-true}
+  IMAGE_IMAGES_QUALITY: ${IMAGE_IMAGES_QUALITY:-}
+  IMAGE_IMAGES_STYLE: ${IMAGE_IMAGES_STYLE:-}
+  IMAGE_MAIN_IMAGE_SIZE: ${IMAGE_MAIN_IMAGE_SIZE:-1024x1024}
+  IMAGE_PROMO_POSTER_SIZE: ${IMAGE_PROMO_POSTER_SIZE:-1024x1536}
+  POSTER_GENERATION_MODE: ${POSTER_GENERATION_MODE:-template}
+  POSTER_FONT_PATH: /usr/share/fonts/truetype/wqy/wqy-zenhei.ttc
+  UPLOAD_MAX_IMAGE_BYTES: ${UPLOAD_MAX_IMAGE_BYTES:-10485760}
+  UPLOAD_MAX_REFERENCE_IMAGES: ${UPLOAD_MAX_REFERENCE_IMAGES:-6}
+  UPLOAD_MAX_PIXELS: ${UPLOAD_MAX_PIXELS:-16000000}
+  UPLOAD_ALLOWED_IMAGE_MIME_TYPES: ${UPLOAD_ALLOWED_IMAGE_MIME_TYPES:-image/png,image/jpeg,image/webp}
+  GENERATION_MAX_CONCURRENT_TASKS: ${GENERATION_MAX_CONCURRENT_TASKS:-3}
+  IMAGE_SESSION_STALE_RUNNING_AFTER_MINUTES: ${IMAGE_SESSION_STALE_RUNNING_AFTER_MINUTES:-90}
+  IMAGE_SESSION_WORKER_FAILSAFE_TIME_LIMIT_MINUTES: ${IMAGE_SESSION_WORKER_FAILSAFE_TIME_LIMIT_MINUTES:-1440}
+  WORKFLOW_IMAGE_GENERATION_PROVIDER_TIMEOUT_SECONDS: ${WORKFLOW_IMAGE_GENERATION_PROVIDER_TIMEOUT_SECONDS:-900}
+  # Workflow Agent internal service.
+  AGENT_SERVICE_BASE_URL: ${AGENT_SERVICE_BASE_URL:-http://productflow-agent-service:29284}
+  AGENT_SERVICE_INTERNAL_TOKEN: ${AGENT_SERVICE_INTERNAL_TOKEN:?set AGENT_SERVICE_INTERNAL_TOKEN in .env}
+  AGENT_SERVICE_CONNECT_TIMEOUT_SECONDS: ${AGENT_SERVICE_CONNECT_TIMEOUT_SECONDS:-5}
+  AGENT_SERVICE_READ_TIMEOUT_SECONDS: ${AGENT_SERVICE_READ_TIMEOUT_SECONDS:-90}
+
 services:
   productflow-postgres:
     image: postgres:16
@@ -30,68 +81,32 @@ services:
       timeout: 5s
       retries: 20
 
-  # schema 权威是 productflow-migrate：GORM CreateTable/AddColumn + ExtraDDL。不使用 AutoMigrate。Go API 不在进程内跑迁移。
+  # Schema authority is Alembic. The migration runs as its own step so the API never migrates on boot.
   productflow-migrate:
     build:
       context: .
-      dockerfile: go/Dockerfile
+      dockerfile: backend/Dockerfile
     environment:
-      DATABASE_URL: postgresql+psycopg://productflow:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@productflow-postgres:5432/productflow
-    command: ["productflow-migrate"]
+      <<: *productflow-backend-env
+    command: ["alembic", "upgrade", "head"]
     depends_on:
       productflow-postgres:
         condition: service_healthy
     restart: "no"
 
-  productflow-go-api:
+  productflow-backend:
     build:
       context: .
-      dockerfile: go/Dockerfile
+      dockerfile: backend/Dockerfile
     restart: unless-stopped
-    environment: &productflow-go-env
-      APP_HOST: 0.0.0.0
-      APP_PORT: 29280
-      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
-      BACKEND_CORS_ORIGINS: ${BACKEND_CORS_ORIGINS:?set BACKEND_CORS_ORIGINS in .env}
-      TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-}
-      AUTH_RATE_LIMIT_NAMESPACE: ${AUTH_RATE_LIMIT_NAMESPACE:-productflow:auth:attempt}
-      AUTH_RATE_LIMIT_WINDOW_SECONDS: ${AUTH_RATE_LIMIT_WINDOW_SECONDS:-900}
-      AUTH_RATE_LIMIT_IP_MAX: ${AUTH_RATE_LIMIT_IP_MAX:-100}
-      AUTH_RATE_LIMIT_SUBJECT_MAX: ${AUTH_RATE_LIMIT_SUBJECT_MAX:-10}
-      ADMIN_ACCESS_KEY: ${ADMIN_ACCESS_KEY:?set ADMIN_ACCESS_KEY in .env}
-      SMTP_HOST: ${SMTP_HOST:-}
-      SMTP_PORT: ${SMTP_PORT:-587}
-      SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
-      SMTP_USERNAME: ${SMTP_USERNAME:-}
-      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
-      SMTP_FROM_ADDRESS: ${SMTP_FROM_ADDRESS:-}
-      SMTP_FROM_NAME: ${SMTP_FROM_NAME:-ProductFlow}
-      SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET in .env}
-      DATABASE_URL: postgresql+psycopg://productflow:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@productflow-postgres:5432/productflow
-      REDIS_URL: redis://productflow-redis:6379/0
-      STORAGE_ROOT: /app/storage
-      LOG_DIR: /app/storage/logs
-      AGENT_SERVICE_BASE_URL: http://productflow-agent-service:29284
-      AGENT_SERVICE_INTERNAL_TOKEN: ${AGENT_SERVICE_INTERNAL_TOKEN:?set AGENT_SERVICE_INTERNAL_TOKEN in .env}
-      AGENT_SERVICE_CONNECT_TIMEOUT_SECONDS: ${AGENT_SERVICE_CONNECT_TIMEOUT_SECONDS:-5}
-      AGENT_SERVICE_READ_TIMEOUT_SECONDS: ${AGENT_SERVICE_READ_TIMEOUT_SECONDS:-90}
-      AGENT_TURN_SYNC_POLL_SECONDS: ${AGENT_TURN_SYNC_POLL_SECONDS:-1}
-      METRICS_BEARER_TOKEN: ${METRICS_BEARER_TOKEN:-}
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
-      LOG_FORMAT: ${LOG_FORMAT:-console}
-      LOG_MAX_BYTES: ${LOG_MAX_BYTES:-10485760}
-      LOG_BACKUP_COUNT: ${LOG_BACKUP_COUNT:-5}
-      LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-14}
-      UPLOAD_MAX_IMAGE_BYTES: ${UPLOAD_MAX_IMAGE_BYTES:-10485760}
-      UPLOAD_MAX_BATCH_BYTES: ${UPLOAD_MAX_BATCH_BYTES:-52428800}
-      UPLOAD_MAX_BATCH_FILES: ${UPLOAD_MAX_BATCH_FILES:-20}
-      UPLOAD_MAX_REFERENCE_IMAGES: ${UPLOAD_MAX_REFERENCE_IMAGES:-6}
-      UPLOAD_MAX_PIXELS: ${UPLOAD_MAX_PIXELS:-16000000}
-      UPLOAD_ALLOWED_IMAGE_MIME_TYPES: ${UPLOAD_ALLOWED_IMAGE_MIME_TYPES:-image/png,image/jpeg,image/webp}
-    command: ["productflow-api"]
+    environment:
+      <<: *productflow-backend-env
+    command: ["uvicorn", "productflow_backend.main:app", "--host", "0.0.0.0", "--port", "29280"]
     ports:
       - "${APP_HOST_PORT:-29280}:29280"
     volumes:
+      # STORAGE_HOST_PATH is host-only. Leave it unset to use the productflow-storage named volume,
+      # or set it to an existing production directory.
       - ${STORAGE_HOST_PATH:-productflow-storage}:/app/storage
     depends_on:
       productflow-postgres:
@@ -101,59 +116,36 @@ services:
       productflow-migrate:
         condition: service_completed_successfully
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:29280/healthz"]
+      test:
+        [
+          "CMD-SHELL",
+          "python -c \"import json, urllib.request; data=json.load(urllib.request.urlopen('http://127.0.0.1:29280/healthz', timeout=3)); raise SystemExit(0 if data.get('status') == 'ok' else 1)\"",
+        ]
       interval: 10s
       timeout: 5s
       retries: 12
-      start_period: 10s
+      start_period: 20s
 
-  productflow-go-worker:
+  productflow-worker:
     build:
       context: .
-      dockerfile: go/Dockerfile
+      dockerfile: backend/Dockerfile
     restart: unless-stopped
     environment:
-      <<: *productflow-go-env
-      WORKER_METRICS_ADDR: ${WORKER_METRICS_ADDR:-0.0.0.0:29286}
-    ports:
-      - "${WORKER_METRICS_HOST_PORT:-29286}:29286"
-    command: ["productflow-worker"]
+      <<: *productflow-backend-env
+    command: ["dramatiq", "--processes", "2", "--threads", "4", "productflow_backend.workers"]
     volumes:
+      # Keep this source identical to productflow-backend so API and worker see the same files at /app/storage.
       - ${STORAGE_HOST_PATH:-productflow-storage}:/app/storage
     depends_on:
-      productflow-postgres:
-        condition: service_healthy
-      productflow-redis:
-        condition: service_healthy
-      productflow-migrate:
-        condition: service_completed_successfully
-      productflow-go-api:
-        condition: service_healthy
-      productflow-agent-service:
+      productflow-backend:
         condition: service_healthy
 
-  productflow-go-dispatcher:
-    build:
-      context: .
-      dockerfile: go/Dockerfile
-    restart: unless-stopped
-    environment:
-      <<: *productflow-go-env
-      DISPATCHER_METRICS_ADDR: ${DISPATCHER_METRICS_ADDR:-0.0.0.0:29285}
-    ports:
-      - "${DISPATCHER_METRICS_HOST_PORT:-29285}:29285"
-    command: ["productflow-dispatcher", "--watch"]
-    volumes:
-      - ${STORAGE_HOST_PATH:-productflow-storage}:/app/storage
-    depends_on:
-      productflow-postgres:
-        condition: service_healthy
-      productflow-redis:
-        condition: service_healthy
-      productflow-migrate:
-        condition: service_completed_successfully
-
+  # The Agent service keeps its own Node.js + Pi runtime. It talks to the business API over the
+  # internal bearer-token contract; that contract lands with the Python agent slice (migration P4),
+  # so this profile stays opt-in until then.
   productflow-agent-service:
+    profiles: ["agent"]
     build:
       context: .
       dockerfile: agent-service/Dockerfile
@@ -161,7 +153,7 @@ services:
     environment:
       AGENT_LISTEN_ADDRESS: 0.0.0.0:29284
       AGENT_DATA_ROOT: /data
-      PRODUCTFLOW_INTERNAL_BASE_URL: http://productflow-go-api:29280
+      PRODUCTFLOW_INTERNAL_BASE_URL: http://productflow-backend:29280
       PRODUCTFLOW_REQUEST_TIMEOUT: ${PRODUCTFLOW_REQUEST_TIMEOUT:-30s}
       AGENT_SERVICE_INTERNAL_TOKEN: ${AGENT_SERVICE_INTERNAL_TOKEN:?set AGENT_SERVICE_INTERNAL_TOKEN in .env}
       AGENT_MAX_ITERATIONS: ${AGENT_MAX_ITERATIONS:-40}
@@ -174,7 +166,7 @@ services:
       - productflow-agent-data:/data
       - productflow-agent-traces:/app/storage/agent-evolution-traces
     depends_on:
-      productflow-go-api:
+      productflow-backend:
         condition: service_healthy
 
   productflow-web:
@@ -187,7 +179,7 @@ services:
     ports:
       - "${WEB_PORT:-29281}:80"
     depends_on:
-      productflow-go-api:
+      productflow-backend:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/healthz | grep -q ok"]

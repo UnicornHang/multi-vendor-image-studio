@@ -1,0 +1,17 @@
+{
+  "tool_manifest_version": "1ea580c712abcedcbbe6ff6f8f3d2a03ee9585d4075f8e565d6d8c7670e1ee06",
+  "graph_command_ops": [
+    "create_node",
+    "update_node_config",
+    "rename_node",
+    "delete_node",
+    "connect_nodes",
+    "disconnect_edge",
+    "move_nodes",
+    "create_group",
+    "move_nodes_to_group",
+    "rename_group",
+    "dissolve_group",
+    "reorder_edges"
+  ]
+}

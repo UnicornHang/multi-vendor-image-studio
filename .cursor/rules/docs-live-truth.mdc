@@ -1,0 +1,11 @@
+---
+description: 查询产品或架构事实、修改活文档时加载；文档职责见 docs/README.md
+globs: CONTEXT.md,docs/**/*.md
+alwaysApply: false
+---
+
+# 活文档
+
+按问题读取相关章节，文档所有权和更新条件见 [`docs/README.md`](../../docs/README.md)。`docs/adr/` 只作历史追溯，不用来判定当前行为，也不新增 ADR。
+
+代码与文档冲突时核对当前行为和预期合同，区分实现缺陷与文档过时。只读任务报告差异；已授权的修复更新受影响的实现或活文档，不把缺陷直接改写成产品要求。
