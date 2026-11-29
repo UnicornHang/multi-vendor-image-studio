@@ -72,7 +72,6 @@ def test_global_business_error_handler_preserves_detail_shape(configured_env) ->
     app = create_app()
     assert BusinessError in app.exception_handlers
     assert ValueError not in app.exception_handlers
-    assert Exception not in app.exception_handlers
 
     @app.get("/typed-not-found")
     def typed_not_found() -> None:

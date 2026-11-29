@@ -6,7 +6,6 @@ from sqlalchemy.orm import Session
 from productflow_backend.application.identity.auth import (
     AuthenticationConflict,
     AuthServiceUnavailable,
-    TooManyAttempts,
     bootstrap_operator,
     confirm_password_recovery,
     count_users,
@@ -27,12 +26,12 @@ from productflow_backend.application.identity.mailer import (
 )
 from productflow_backend.application.identity.ratelimit import (
     AttemptLimiter,
-    RateLimiterUnavailableError,
     get_attempt_limiter,
 )
 from productflow_backend.application.identity.sessions import load_principal, revoke_session
 from productflow_backend.config import get_runtime_settings, get_settings
-from productflow_backend.presentation.deps import get_session
+from productflow_backend.infrastructure.db.identity_models import normalize_email
+from productflow_backend.presentation.deps import admit_credential, get_session
 from productflow_backend.presentation.schemas.auth import (
     AnonymousSessionState,
     AuthenticatedSessionState,
@@ -54,34 +53,6 @@ from productflow_backend.presentation.session import bind_session_id, clear_sess
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
-def _client_ip(request: Request) -> str:
-    """取直连对端 IP 作为限流维度。
-
-    刻意**不**信任 ``X-Forwarded-For``：没有可信代理白名单时，转发头可以被伪造，
-    用来绕过每 IP 额度。
-    """
-
-    host = request.client.host if request.client else ""
-    return host.strip() or "unknown"
-
-
-def _admit_credential(request: Request, limiter: AttemptLimiter, subject: str) -> None:
-    """凭据交换前的限流准入。
-
-    限流后端不可用时失败关闭（503）；已登录的读取路径不经过这里，因此仍然可用。
-    """
-
-    try:
-        decision = limiter.allow(_client_ip(request), subject)
-    except RateLimiterUnavailableError as exc:
-        raise AuthServiceUnavailable("认证限流服务暂时不可用，请稍后再试") from exc
-    if not decision.allowed:
-        raise TooManyAttempts(
-            "尝试过于频繁，请稍后再试",
-            retry_after_seconds=max(1, decision.retry_after_seconds),
-        )
-
-
 @router.post("/bootstrap", response_model=BootstrapResponse)
 def bootstrap(
     payload: BootstrapRequest,
@@ -94,7 +65,7 @@ def bootstrap(
     同一时刻只允许一个 operator 账号，重复引导返回 409。
     """
 
-    _admit_credential(request, limiter, payload.email)
+    admit_credential(request, limiter, normalize_email(payload.email))
     result = bootstrap_operator(
         session,
         admin_key=payload.admin_key,
@@ -117,7 +88,7 @@ def create_session(
 ) -> SessionResponse:
     """邮箱 + 密码登录，成功后签发会话行并把会话 id 写进签名 Cookie。"""
 
-    _admit_credential(request, limiter, payload.email)
+    admit_credential(request, limiter, normalize_email(payload.email))
     result = login(session, email=payload.email, password=payload.password)
     bind_session_id(request, result.session_id)
     return SessionResponse()
@@ -197,7 +168,7 @@ def create_registration_code(
     if read_session_id(request):
         raise AuthenticationConflict("当前已登录，请先退出当前账号")
     normalized_email = normalize_and_validate_email(payload.email)
-    _admit_credential(request, limiter, normalized_email)
+    admit_credential(request, limiter, normalized_email)
     issue = create_registration_challenge(session, email=normalized_email)
     try:
         mailer.send_verification_code(normalized_email, issue.code, purpose=REGISTRATION_PURPOSE)
@@ -222,7 +193,7 @@ def register(
     if read_session_id(request):
         raise AuthenticationConflict("当前已登录，请先退出当前账号")
     normalized_email = normalize_and_validate_email(payload.email)
-    _admit_credential(request, limiter, normalized_email)
+    admit_credential(request, limiter, normalized_email)
     result = register_account(
         session,
         email=normalized_email,
@@ -252,7 +223,7 @@ def request_password_recovery(
     normalized_email = normalize_and_validate_email(payload.email)
     if not mailer.available():
         raise AuthServiceUnavailable("密码恢复服务暂时不可用，请稍后再试")
-    _admit_credential(request, limiter, normalized_email)
+    admit_credential(request, limiter, normalized_email)
     issue = create_password_recovery_challenge(session, email=normalized_email)
     if issue.should_send:
         try:
@@ -280,7 +251,7 @@ def confirm_password_recovery_route(
     """消费找回密码验证码、重置密码并吊销该账号全部会话。"""
 
     normalized_email = normalize_and_validate_email(payload.email)
-    _admit_credential(request, limiter, normalized_email)
+    admit_credential(request, limiter, normalized_email)
     confirm_password_recovery(
         session,
         email=normalized_email,

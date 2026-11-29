@@ -20,7 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from productflow_backend.application.identity.scopes import ROLE_RANK
-from productflow_backend.domain.errors import NotFoundError
+from productflow_backend.domain.errors import BusinessError, NotFoundError
 from productflow_backend.infrastructure.db.identity_models import (
     AccountStatus,
     AuthSession,
@@ -40,6 +40,12 @@ ACCOUNT_SESSION_MAX_LIMIT = 100
 
 # 跨账号/跨商家访问统一 404，防枚举：与「资源不存在」使用完全一致的文案。
 CROSS_SCOPE_DETAIL = "资源不存在"
+
+
+class InvalidSessionCursor(BusinessError):
+    """会话列表游标非法。"""
+
+    status_code = 400
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -237,7 +243,7 @@ def list_account_sessions(
     bounded_limit = max(1, min(int(limit or ACCOUNT_SESSION_DEFAULT_LIMIT), ACCOUNT_SESSION_MAX_LIMIT))
     cursor = _decode_cursor(after or "")
     if after and cursor is None:
-        raise ValueError("会话列表游标无效")
+        raise InvalidSessionCursor("会话列表游标无效")
 
     query = select(AuthSession).where(
         AuthSession.user_id == resolved_user_id,

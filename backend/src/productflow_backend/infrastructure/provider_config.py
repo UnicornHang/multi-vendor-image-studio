@@ -91,7 +91,8 @@ class ResolvedImageProviderConfig:
     vendor_resolution: str | None = None
     vendor_quality: str | None = None
     vendor_seed: str | None = None
-    vendor_count: int = 1
+    # 通道单次请求的最大张数；None 表示不额外限制（仍受 mode 的 max_n 约束）
+    vendor_count: int | None = None
     vendor_channel_enabled: bool = True
     vendor_channel_priority: int = 100
 
@@ -521,9 +522,11 @@ def _resolve_vendor_image_config(
         raise RuntimeError("九厂商图片通道缺少厂商或模式标识")
     count = model_settings.get("n")
     try:
-        vendor_count = int(count) if count is not None else 1
+        vendor_count = int(count) if count is not None else None
     except (TypeError, ValueError) as exc:
         raise RuntimeError("九厂商图片通道的张数配置无效") from exc
+    if vendor_count is not None and vendor_count < 1:
+        raise RuntimeError("九厂商图片通道的张数配置必须大于 0")
     return ResolvedImageProviderConfig(
         provider_kind="vendor",
         model=_optional_str(model_settings.get("model")) or "",
@@ -548,7 +551,7 @@ def _resolve_vendor_image_config(
         vendor_seed=(
             str(model_settings.get("seed")) if model_settings.get("seed") is not None else None
         ),
-        vendor_count=max(1, vendor_count),
+        vendor_count=vendor_count,
         vendor_channel_enabled=_optional_bool(binding_config.get("enabled"), default=True),
         vendor_channel_priority=_optional_int(binding_config.get("priority"), default=100),
     )
@@ -749,10 +752,17 @@ def _validate_binding_runtime_config(
 
 
 def _validate_vendor_mode_selection(vendor_provider_id: str, vendor_mode_id: str) -> None:
-    """校验厂商 / 模式组合存在（能力声明按 mode 的实际支持动态校验）。"""
-    from productflow_backend.infrastructure.image.vendor import get_mode
+    """校验厂商 / 模式组合存在（能力声明按 mode 的实际支持动态校验）。
 
-    if get_mode(vendor_provider_id, vendor_mode_id) is None:
+    这里不能用 vendor 层的 ``get_mode``：它在模式 id 不存在时会回落到第一个模式，
+    配置校验需要把写错的模式 id 直接拒掉。
+    """
+    from productflow_backend.infrastructure.image.vendor import PROFILES
+
+    profile = PROFILES.get(vendor_provider_id)
+    if profile is None:
+        raise ValueError(f"未知的九厂商图片厂商：{vendor_provider_id}")
+    if not any(mode.id == vendor_mode_id for mode in profile.modes):
         raise ValueError(f"未知的九厂商图片模式：{vendor_provider_id}/{vendor_mode_id}")
 
 

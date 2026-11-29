@@ -26,7 +26,12 @@ from productflow_backend.infrastructure.image.vendor_provider import (
     resolve_aspect_value,
     resolve_resolution_value,
 )
-from productflow_backend.infrastructure.provider_config import ResolvedImageProviderConfig
+from productflow_backend.infrastructure.provider_config import (
+    ResolvedImageProviderConfig,
+    create_provider_profile,
+    resolve_image_provider_config,
+    update_provider_binding,
+)
 
 PNG_BYTES = b"\x89PNG\r\n\x1a\nfake-png-bytes"
 
@@ -278,6 +283,18 @@ def test_vendor_生成张数不超过_max_n(configured_env: Path) -> None:
     assert len(results) == 9
 
 
+def test_vendor_通道张数上限生效(configured_env: Path) -> None:
+    transport = RecordingTransport(
+        {"data": {"image_urls": [f"https://cdn.example.com/{i}.png" for i in range(5)]}}
+    )
+    provider = _provider(_config(vendor_count=2), transport, image_fetcher=_fake_fetcher())
+
+    results = provider.generate_poster_images(_poster(), PosterKind.MAIN_IMAGE, 5)
+
+    assert transport.calls[0]["body"]["n"] == 2
+    assert len(results) == 2
+
+
 def test_vendor_自定义模板模式(configured_env: Path) -> None:
     transport = RecordingTransport({"data": [{"url": "https://cdn.example.com/a.png"}]})
     config = _config(
@@ -379,3 +396,116 @@ def test_清晰度档位映射() -> None:
     # 厂商没有档位时返回空串
     assert resolve_resolution_value([], "1024x1024") == ""
     assert resolve_resolution_value(["1K"], "1:1") == ""
+
+
+def test_vendor_通道配置落库并解析(db_session: Any) -> None:
+    """档案级配置 + 绑定级配置 → 解析后的图片供应商配置。"""
+    profile = create_provider_profile(
+        db_session,
+        name="MiniMax 通道",
+        base_url="https://api.minimaxi.com",
+        api_key="sk-test-key",
+        capabilities=["image_vendor"],
+        provider_type="vendor",
+        config={
+            "path": "/v1/image_generation",
+            "auth_header": "Authorization",
+            "auth_prefix": "Bearer ",
+            "body_template": '{"model":"{{model}}"}',
+            "resp_path": "data[].url",
+        },
+    )
+    update_provider_binding(
+        db_session,
+        purpose="image",
+        provider_kind="vendor",
+        provider_profile_id=profile.id,
+        model_settings={
+            "model": "image-01",
+            "vendor_provider_id": "minimax",
+            "vendor_mode_id": "image_generation",
+            "aspect": "1:1",
+            "quality": "",
+            "seed": "42",
+            "n": 2,
+        },
+        config={"extra_json": '{"watermark":false}', "enabled": True, "priority": 5},
+    )
+
+    resolved = resolve_image_provider_config()
+
+    assert resolved.provider_kind == "vendor"
+    assert resolved.vendor_provider_id == "minimax"
+    assert resolved.vendor_mode_id == "image_generation"
+    assert resolved.model == "image-01"
+    assert resolved.base_url == "https://api.minimaxi.com"
+    assert resolved.api_key == "sk-test-key"
+    assert resolved.vendor_path == "/v1/image_generation"
+    assert resolved.vendor_auth_header == "Authorization"
+    assert resolved.vendor_auth_prefix == "Bearer "
+    assert resolved.vendor_body_template == '{"model":"{{model}}"}'
+    assert resolved.vendor_resp_path == "data[].url"
+    assert resolved.vendor_extra_json == '{"watermark":false}'
+    assert resolved.vendor_aspect == "1:1"
+    assert resolved.vendor_seed == "42"
+    assert resolved.vendor_count == 2
+    assert resolved.vendor_channel_enabled is True
+    assert resolved.vendor_channel_priority == 5
+
+
+def test_vendor_通道绑定拒绝未知模式(db_session: Any) -> None:
+    profile = create_provider_profile(
+        db_session,
+        name="未知模式通道",
+        base_url="https://api.example.com",
+        api_key="sk-test-key",
+        capabilities=["image_vendor"],
+        provider_type="vendor",
+    )
+    with pytest.raises(ValueError, match="未知的九厂商图片模式"):
+        update_provider_binding(
+            db_session,
+            purpose="image",
+            provider_kind="vendor",
+            provider_profile_id=profile.id,
+            model_settings={
+                "model": "m",
+                "vendor_provider_id": "minimax",
+                "vendor_mode_id": "不存在的模式",
+            },
+            config={},
+        )
+
+
+def test_vendor_档案类型与能力必须匹配(db_session: Any) -> None:
+    with pytest.raises(ValueError, match="只支持九厂商图片能力"):
+        create_provider_profile(
+            db_session,
+            name="错误能力",
+            base_url="https://api.example.com",
+            api_key="sk-test-key",
+            capabilities=["image_google_gemini"],
+            provider_type="vendor",
+        )
+    with pytest.raises(ValueError, match="不支持九厂商图片能力"):
+        create_provider_profile(
+            db_session,
+            name="错误能力",
+            base_url="https://api.example.com",
+            api_key="sk-test-key",
+            capabilities=["image_vendor"],
+            provider_type="openai_compatible",
+        )
+
+
+def test_vendor_档案请求体模板必须是合法_json(db_session: Any) -> None:
+    with pytest.raises(ValueError, match="请求体模板不是合法 JSON"):
+        create_provider_profile(
+            db_session,
+            name="坏模板",
+            base_url="https://api.example.com",
+            api_key="sk-test-key",
+            capabilities=["image_vendor"],
+            provider_type="vendor",
+            config={"body_template": "{oops"},
+        )

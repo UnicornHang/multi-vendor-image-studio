@@ -381,35 +381,75 @@ class ChannelView:
     has_key: bool
 
 
-def _profile_vendor(profile: ProviderProfile) -> str:
+def _as_dict(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _profile_vendor(profile: ProviderProfile, binding: ProviderBinding | None = None) -> str:
     """渠道对应的适配层厂商 id。
 
-    档案的 ``config_json`` 可以显式写 ``{"vendor": "openai", "mode": "images_generations"}``；
-    没写时退回供应商类型（此时无法与适配层厂商一一对应，仅用于展示与排序）。
+    落点与九厂商运行时一致：``ProviderBinding.model_settings_json.vendor_provider_id``
+    是选择级的厂商，档案的 ``config_json.vendor`` 是连接级的显式声明；
+    都没有时退回供应商类型（此时无法与适配层厂商一一对应，仅用于展示与排序）。
     """
 
-    config = profile.config_json if isinstance(profile.config_json, dict) else {}
+    if binding is not None:
+        vendor = str(_as_dict(binding.model_settings_json).get("vendor_provider_id") or "").strip()
+        if vendor:
+            return vendor
+    config = _as_dict(profile.config_json)
     vendor = str(config.get("vendor") or "").strip()
     return vendor or profile.provider_type
 
 
-def _profile_mode(profile: ProviderProfile) -> str:
-    config = profile.config_json if isinstance(profile.config_json, dict) else {}
+def _profile_mode(profile: ProviderProfile, binding: ProviderBinding | None = None) -> str:
+    if binding is not None:
+        mode = str(_as_dict(binding.model_settings_json).get("vendor_mode_id") or "").strip()
+        if mode:
+            return mode
+    config = _as_dict(profile.config_json)
     return str(config.get("mode") or "").strip()
 
 
-def _profile_priority(profile: ProviderProfile) -> int:
-    config = profile.config_json if isinstance(profile.config_json, dict) else {}
-    raw = config.get("priority", DEFAULT_CHANNEL_PRIORITY)
+def _profile_priority(profile: ProviderProfile, binding: ProviderBinding | None = None) -> int:
+    if binding is not None:
+        config = _as_dict(binding.config_json)
+        if "priority" in config:
+            return _as_int(config.get("priority"), DEFAULT_CHANNEL_PRIORITY)
+    config = _as_dict(profile.config_json)
+    return _as_int(config.get("priority"), DEFAULT_CHANNEL_PRIORITY)
+
+
+def _as_int(value: Any, default: int) -> int:
     try:
-        return int(raw)
+        return int(value)
     except (TypeError, ValueError):
-        return DEFAULT_CHANNEL_PRIORITY
+        return default
 
 
-def _profile_models(profile: ProviderProfile) -> tuple[str, ...]:
-    models = profile.default_models_json if isinstance(profile.default_models_json, dict) else {}
-    return tuple(str(value) for value in models.values() if value)
+def _profile_models(profile: ProviderProfile, binding: ProviderBinding | None = None) -> tuple[str, ...]:
+    models: list[str] = []
+    if binding is not None:
+        selected = str(_as_dict(binding.model_settings_json).get("model") or "").strip()
+        if selected:
+            models.append(selected)
+    for value in _as_dict(profile.default_models_json).values():
+        text = str(value or "").strip()
+        if text and text not in models:
+            models.append(text)
+    return tuple(models)
+
+
+def _binding_enabled(profile: ProviderProfile, binding: ProviderBinding | None = None) -> bool:
+    if not profile.enabled:
+        return False
+    if binding is None:
+        return True
+    config = _as_dict(binding.config_json)
+    enabled = config.get("enabled")
+    if enabled is None:
+        return True
+    return str(enabled).strip().lower() not in {"0", "false", "no", "off"}
 
 
 def _vendor_labels(vendor: str, mode: str) -> tuple[str, str]:
@@ -442,10 +482,10 @@ def list_channels(session: Session) -> list[ChannelView]:
     channels: list[ChannelView] = []
     for profile in profiles:
         profile_bindings = bindings_by_profile.get(profile.id, [])
-        vendor = _profile_vendor(profile)
-        mode = _profile_mode(profile)
-        vendor_label, mode_label = _vendor_labels(vendor, mode)
         if not profile_bindings:
+            vendor = _profile_vendor(profile)
+            mode = _profile_mode(profile)
+            vendor_label, mode_label = _vendor_labels(vendor, mode)
             channels.append(
                 ChannelView(
                     id=profile.id,
@@ -460,13 +500,16 @@ def list_channels(session: Session) -> list[ChannelView]:
                     capabilities=tuple(str(item) for item in profile.capabilities_json or []),
                     models=_profile_models(profile),
                     base_url=profile.base_url,
-                    enabled=bool(profile.enabled),
+                    enabled=_binding_enabled(profile),
                     priority=_profile_priority(profile),
                     has_key=bool(profile.api_key),
                 )
             )
             continue
         for binding in profile_bindings:
+            vendor = _profile_vendor(profile, binding)
+            mode = _profile_mode(profile, binding)
+            vendor_label, mode_label = _vendor_labels(vendor, mode)
             channels.append(
                 ChannelView(
                     id=profile.id,
@@ -479,10 +522,10 @@ def list_channels(session: Session) -> list[ChannelView]:
                     provider_kind=binding.provider_kind,
                     provider_type=profile.provider_type,
                     capabilities=tuple(str(item) for item in profile.capabilities_json or []),
-                    models=_profile_models(profile),
+                    models=_profile_models(profile, binding),
                     base_url=profile.base_url,
-                    enabled=bool(profile.enabled),
-                    priority=_profile_priority(profile),
+                    enabled=_binding_enabled(profile, binding),
+                    priority=_profile_priority(profile, binding),
                     has_key=bool(profile.api_key),
                 )
             )
@@ -624,21 +667,28 @@ def _download_reference_image(url: str) -> bytes:
 
 
 def _tool_options(command: GenerationCommand) -> dict[str, Any] | None:
-    """共享通道认识的透传参数（模型与质量档位）。"""
+    """共享通道认识的透传参数。
+
+    九厂商运行时（``VendorImageProvider``）从 ``tool_options`` 里读模型、比例、
+    质量、种子、响应格式与负向提示词；OpenAI 兼容通道只取模型与质量，
+    多余键会被各自忽略。
+    """
 
     options: dict[str, Any] = {"model": command.model}
+    if command.size:
+        options["aspect"] = command.size
     if command.quality:
         options["quality"] = command.quality
+    if command.response_format:
+        options["response_format"] = command.response_format
+    if command.seed not in (None, ""):
+        options["seed"] = command.seed
+    if command.optimizer:
+        options["optimizer"] = True
+    if command.negative:
+        options["negative"] = command.negative
+        options["negative_mode"] = command.negative_mode
     return options
-
-
-def _instruction_with_negative(command: GenerationCommand) -> str:
-    """共享通道没有独立的负向提示词字段，按 inline 语义拼到提示词末尾。"""
-
-    prompt = command.prompt
-    if command.negative and command.negative_mode != "off":
-        prompt = f"{prompt}\nAvoid: {command.negative}".strip()
-    return prompt
 
 
 def _run_shared_channel(command: GenerationCommand) -> list[GeneratedImage]:
@@ -646,6 +696,9 @@ def _run_shared_channel(command: GenerationCommand) -> list[GeneratedImage]:
 
     这里刻意不直接发 HTTP 请求：``/v1`` 与工作台 / 图片会话共用同一条供应商链路，
     失败语义（可重试 / 不可重试、unknown 保持 unknown）也共用同一套判定。
+
+    通道当前绑定的实现（mock / OpenAI 兼容 / Responses / Gemini / 九厂商运行时）
+    由平台配置决定；本函数只负责把 ``/v1`` 的归一化参数摆成通道认识的形状。
     """
 
     from productflow_backend.infrastructure.image.factory import get_image_provider
@@ -655,7 +708,7 @@ def _run_shared_channel(command: GenerationCommand) -> list[GeneratedImage]:
     poster = PosterGenerationInput(
         copy_prompt_mode="copy",
         product_name=command.model,
-        instruction=_instruction_with_negative(command),
+        instruction=command.prompt,
         image_size=size,
         tool_options=_tool_options(command),
     )
@@ -672,6 +725,7 @@ def _run_shared_channel(command: GenerationCommand) -> list[GeneratedImage]:
                             path=reference_path,
                             mime_type="image/png",
                             filename="reference.png",
+                            role=command.reference_type,
                         )
                     ],
                 }

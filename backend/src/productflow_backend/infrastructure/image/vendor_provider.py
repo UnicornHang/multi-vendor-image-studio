@@ -434,6 +434,9 @@ class VendorImageProvider(ImageProvider):
             seed = _option_text(options, "seed")
         max_n = int(capabilities.get("max_n") or 9)
         request_count = max(1, min(count, max_n))
+        # 通道配置了单次最大张数时再夹一层（未配置则不额外限制）
+        if self.provider_config.vendor_count:
+            request_count = min(request_count, max(1, self.provider_config.vendor_count))
 
         prompt = self._build_prompt(poster, kind, size, settings)
         negative, negative_mode = self._resolve_negative(poster)
@@ -516,11 +519,16 @@ class VendorImageProvider(ImageProvider):
                         height=height,
                         variant_label=f"v{index}",
                         provider_output_json={
-                            "vendor_request": body,
+                            # 只留请求体字段名，不落库提示词原文（与既有 provider 一致）
+                            "vendor_request_fields": sorted(body.keys()),
                             "_productflow": {
                                 "provider_id": self.provider_config.vendor_provider_id,
                                 "mode_id": self.provider_config.vendor_mode_id,
                                 "model": model,
+                                "aspect": aspect,
+                                "resolution": resolution,
+                                "quality": quality,
+                                "image_count": request_count,
                             },
                         },
                     ),

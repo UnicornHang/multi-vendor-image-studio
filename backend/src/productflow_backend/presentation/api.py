@@ -9,6 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.responses import PlainTextResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from productflow_backend.application.identity.auth import AuthError
@@ -73,6 +74,12 @@ def create_app() -> FastAPI:
 
     app = FastAPI(title="ProductFlow API", version="0.1.0", lifespan=lifespan)
     register_exception_handlers(app)
+    # 只注册**具体**异常类型：catch-all 的 Exception 处理器会改动全局兜底语义
+    # （Starlette 的 ServerErrorMiddleware），本仓库刻意不注册。
+    # - AuthError：身份任务的可公开失败（{"detail", "code"}）；
+    # - OpenApiError：开放 API 的 OpenAI 信封（{"error": {...}}）；
+    # - RequestValidationError / StarletteHTTPException：按路径分流，
+    #   /v1 用 OpenAI 信封，其它路径沿用内部 {"detail": ...} 形状。
     app.add_exception_handler(AuthError, auth_error_exception_handler)
     app.add_exception_handler(OpenApiError, openapi_error_exception_handler)
     app.add_exception_handler(RequestValidationError, openapi_aware_validation_exception_handler)

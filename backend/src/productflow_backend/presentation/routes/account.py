@@ -11,6 +11,7 @@ from productflow_backend.application.identity.auth import (
     update_own_merchant_name,
     update_preferences,
 )
+from productflow_backend.application.identity.ratelimit import AttemptLimiter, get_attempt_limiter
 from productflow_backend.application.identity.scopes import CROSS_MERCHANT_DETAIL
 from productflow_backend.application.identity.sessions import (
     ACCOUNT_SESSION_DEFAULT_LIMIT,
@@ -20,7 +21,11 @@ from productflow_backend.application.identity.sessions import (
     revoke_own_session,
 )
 from productflow_backend.domain.errors import NotFoundError
-from productflow_backend.presentation.deps import get_session, require_principal
+from productflow_backend.presentation.deps import (
+    admit_credential,
+    get_session,
+    require_principal,
+)
 from productflow_backend.presentation.schemas.account import (
     AccountMerchantRequest,
     AccountPasswordRequest,
@@ -143,12 +148,14 @@ def change_account_password(
     request: Request,
     principal: Principal = Depends(require_principal),
     session: Session = Depends(get_session),
+    limiter: AttemptLimiter = Depends(get_attempt_limiter),
 ) -> OkResponse:
     """修改当前账号的密码。
 
     成功后该账号的全部会话（含当前会话）都被吊销，因此浏览器 Cookie 一并清空。
     """
 
+    admit_credential(request, limiter, principal.email)
     change_password(
         session,
         user_id=principal.user_id,

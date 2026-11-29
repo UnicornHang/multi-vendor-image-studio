@@ -8,6 +8,8 @@ from pathlib import Path
 
 import itsdangerous
 import pytest
+from fastapi.testclient import TestClient
+
 from account import (
     ADMIN_ACCESS_KEY,
     OPERATOR_EMAIL,
@@ -16,8 +18,6 @@ from account import (
     bootstrap_payload,
     login,
 )
-from fastapi.testclient import TestClient
-
 from productflow_backend.application.identity.ratelimit import (
     InMemoryAttemptLimiter,
     RateLimiterUnavailableError,
@@ -28,7 +28,6 @@ from productflow_backend.infrastructure.db.identity_models import Merchant, Merc
 from productflow_backend.infrastructure.db.session import get_session_factory
 from productflow_backend.presentation.api import create_app
 from productflow_backend.presentation.session import SESSION_ID_KEY
-
 
 # ---------------------------------------------------------------------------
 # 引导初始化
@@ -156,6 +155,7 @@ def test_login_failure_messages_are_indistinguishable(client: TestClient) -> Non
 
 def test_protected_routes_require_a_login(client: TestClient) -> None:
     bootstrap(client)
+    client.delete("/api/auth/session")
 
     response = client.get("/api/products")
 
@@ -246,10 +246,8 @@ def test_credential_exchange_fails_closed_when_redis_is_unavailable(
 
 def test_rate_limited_login_returns_429_with_retry_after(configured_env: Path) -> None:
     app = create_app()
-    app.dependency_overrides[get_attempt_limiter] = lambda: InMemoryAttemptLimiter(
-        ip_max=100,
-        subject_max=2,
-    )
+    limiter = InMemoryAttemptLimiter(ip_max=100, subject_max=2)
+    app.dependency_overrides[get_attempt_limiter] = lambda: limiter
     client = TestClient(app)
 
     # 用一个与引导初始化不同的账号，避免两者共用同一份额度。
@@ -266,14 +264,23 @@ def test_reads_stay_available_when_the_rate_limiter_is_down(configured_env: Path
     """限流后端故障只影响凭据交换，已登录的读取继续可用。"""
 
     app = create_app()
-    app.dependency_overrides[get_attempt_limiter] = lambda: _UnavailableLimiter()
+    limiter = InMemoryAttemptLimiter()
+    app.dependency_overrides[get_attempt_limiter] = lambda: limiter
     client = TestClient(app)
     bootstrap(client)
 
-    state = client.get("/api/auth/session")
+    # 限流后端在登录之后故障。
+    app.dependency_overrides[get_attempt_limiter] = lambda: _UnavailableLimiter()
 
+    state = client.get("/api/auth/session")
     assert state.status_code == 200, state.text
     assert state.json()["authenticated"] is True
+
+    exchange = client.post(
+        "/api/auth/session",
+        json={"email": OPERATOR_EMAIL, "password": OPERATOR_PASSWORD},
+    )
+    assert exchange.status_code == 503, exchange.text
 
 
 @pytest.mark.parametrize("path", ["/api/account", "/api/account/sessions"])
@@ -284,6 +291,9 @@ def test_account_routes_require_a_login(client: TestClient, path: str) -> None:
 
 
 def test_login_helper_establishes_a_session(client: TestClient) -> None:
+    bootstrap(client)
+    client.delete("/api/auth/session")
+
     login(client)
 
     assert client.get("/api/auth/session").json()["authenticated"] is True

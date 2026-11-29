@@ -32,6 +32,7 @@ value = {"requests": 3, "images": 5, "errors": 1, "latency_sum_ms": 1234,
 from __future__ import annotations
 
 import json
+import logging
 import threading
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -43,6 +44,8 @@ from sqlalchemy.orm import Session
 
 from productflow_backend.application.openapi import quota_exceeded
 from productflow_backend.infrastructure.db.models import AppSetting
+
+logger = logging.getLogger(__name__)
 
 #: 用量台账的行键前缀（后面跟商家 id 与日期）。
 USAGE_KEY_PREFIX = "openapi.usage"
@@ -115,6 +118,15 @@ def _usage_key(merchant_id: str, day: str) -> str:
     return f"{USAGE_KEY_PREFIX}:{merchant_id}:{day}"
 
 
+def _merchant_of_key(key: str) -> str:
+    """从台账行键里取出商家段。"""
+
+    parts = str(key or "").split(":")
+    if len(parts) < 3:
+        return ""
+    return parts[1]
+
+
 def _today() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%d")
 
@@ -130,7 +142,11 @@ def record_usage(
     latency_ms: int = 0,
     error_type: str | None = None,
 ) -> None:
-    """记一次 ``/v1`` 生图请求的用量。"""
+    """记一次 ``/v1`` 生图请求的用量。
+
+    台账写入是**尽力而为**的：写失败只记日志，不影响主流程（与归档 JS 版的
+    ``recordUsage`` 语义一致）。
+    """
 
     resolved_merchant_id = str(merchant_id or "").strip()
     if not resolved_merchant_id:
@@ -141,32 +157,36 @@ def record_usage(
     provider_key = str(provider or "unknown")
 
     with _LEDGER_LOCK:
-        record = session.get(AppSetting, key)
-        bucket = UsageBucket.from_dict(_load_payload(record))
-        bucket.requests += 1
-        bucket.latency_sum_ms += int(latency_ms or 0)
-        if ok:
-            bucket.images += int(images or 0)
-        else:
-            bucket.errors += 1
-            bucket.by_error_type[str(error_type or "unknown")] = (
-                bucket.by_error_type.get(str(error_type or "unknown"), 0) + 1
+        try:
+            record = session.get(AppSetting, key)
+            bucket = UsageBucket.from_dict(_load_payload(record))
+            bucket.requests += 1
+            bucket.latency_sum_ms += int(latency_ms or 0)
+            if ok:
+                bucket.images += int(images or 0)
+            else:
+                bucket.errors += 1
+                bucket.by_error_type[str(error_type or "unknown")] = (
+                    bucket.by_error_type.get(str(error_type or "unknown"), 0) + 1
+                )
+            _bump(bucket.by_model, model_key, ok=ok, images=int(images or 0), latency_ms=int(latency_ms or 0))
+            _bump(
+                bucket.by_provider,
+                provider_key,
+                ok=ok,
+                images=int(images or 0),
+                latency_ms=int(latency_ms or 0),
             )
-        _bump(bucket.by_model, model_key, ok=ok, images=int(images or 0), latency_ms=int(latency_ms or 0))
-        _bump(
-            bucket.by_provider,
-            provider_key,
-            ok=ok,
-            images=int(images or 0),
-            latency_ms=int(latency_ms or 0),
-        )
 
-        if record is None:
-            record = AppSetting(key=key, value=json.dumps(bucket.to_dict(), ensure_ascii=False))
-            session.add(record)
-        else:
-            record.value = json.dumps(bucket.to_dict(), ensure_ascii=False)
-        session.commit()
+            if record is None:
+                record = AppSetting(key=key, value=json.dumps(bucket.to_dict(), ensure_ascii=False))
+                session.add(record)
+            else:
+                record.value = json.dumps(bucket.to_dict(), ensure_ascii=False)
+            session.commit()
+        except SQLAlchemyError as exc:
+            session.rollback()
+            logger.warning("开放 API 用量台账写入失败: error_class=%s", type(exc).__name__)
 
 
 def _bump(
@@ -201,7 +221,12 @@ def usage_summary(session: Session, merchant_id: str) -> dict[str, Any]:
 
     resolved_merchant_id = str(merchant_id or "").strip()
     pattern = f"{USAGE_KEY_PREFIX}:{resolved_merchant_id}:%"
-    rows = session.scalars(select(AppSetting).where(AppSetting.key.like(pattern))).all()
+    rows = [
+        row
+        for row in session.scalars(select(AppSetting).where(AppSetting.key.like(pattern))).all()
+        # 二次校验商家段：LIKE 里的通配符不该让别的商家混进来
+        if _merchant_of_key(row.key) == resolved_merchant_id
+    ]
 
     total = UsageBucket()
     by_day: dict[str, dict[str, int]] = {}
@@ -234,6 +259,32 @@ def usage_summary(session: Session, merchant_id: str) -> dict[str, Any]:
         "by_provider": _with_average(total.by_provider),
         "by_day": dict(sorted(by_day.items())),
         "by_error_type": dict(sorted(total.by_error_type.items())),
+        "quota": _quota_view(session, resolved_merchant_id),
+    }
+
+
+def _quota_view(session: Session, merchant_id: str) -> dict[str, Any]:
+    """额度视图。
+
+    P5 的额度表还没落地时 ``enforced`` 为 ``False``：不扣减、不拦截，
+    但「已用量」仍然来自本台账，方便调用方先对齐口径。
+    """
+
+    snapshot = read_merchant_quota(session, merchant_id)
+    if snapshot is None:
+        return {
+            "enforced": False,
+            "limit": None,
+            "used": None,
+            "remaining": None,
+            "note": "额度账本尚未启用（P5 落地后生效）",
+        }
+    return {
+        "enforced": True,
+        "limit": snapshot.limit,
+        "used": snapshot.used,
+        "remaining": snapshot.remaining,
+        "note": "",
     }
 
 

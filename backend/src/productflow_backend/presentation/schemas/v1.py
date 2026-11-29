@@ -137,6 +137,7 @@ class UsageResponse(BaseModel):
     by_provider: dict[str, dict[str, Any]] = Field(default_factory=dict)
     by_day: dict[str, dict[str, int]] = Field(default_factory=dict)
     by_error_type: dict[str, int] = Field(default_factory=dict)
+    quota: dict[str, Any] = Field(default_factory=dict)
 
 
 class ApiKeyCreateRequest(BaseModel):

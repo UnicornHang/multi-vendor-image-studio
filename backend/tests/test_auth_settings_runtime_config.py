@@ -6,6 +6,8 @@ import itsdangerous.timed
 import pytest
 from fastapi.testclient import TestClient
 from helpers import (
+    OPERATOR_EMAIL,
+    OPERATOR_PASSWORD,
     _login,
     _unlock_settings,
 )
@@ -39,15 +41,24 @@ def test_auth_session_required(configured_env: Path) -> None:
     unauthorized = client.get("/api/products")
     assert unauthorized.status_code == 401
 
-    wrong_key = client.post("/api/auth/session", json={"admin_key": "wrong-admin-key"})
-    assert wrong_key.status_code == 401
-    assert wrong_key.json()["detail"] == "管理员密钥不正确"
-
     _login(client)
 
     authorized = client.get("/api/products")
     assert authorized.status_code == 200
     assert authorized.json()["items"] == []
+
+    # 管理员密钥只在引导初始化时使用；密钥错误一律 401。
+    wrong_key = client.post(
+        "/api/auth/bootstrap",
+        json={
+            "admin_key": "wrong-admin-key",
+            "email": "second@example.com",
+            "password": "second-password-1",
+            "merchant_name": "第二个商家",
+        },
+    )
+    assert wrong_key.status_code == 401
+    assert wrong_key.json()["detail"] == "管理员密钥不正确"
 
 
 def test_auth_session_survives_small_wall_clock_rollback(
@@ -108,9 +119,13 @@ def test_admin_access_can_be_disabled_and_re_enabled(configured_env: Path) -> No
 
     session_state = public_client.get("/api/auth/session")
     assert session_state.status_code == 200
-    assert session_state.json() == {"authenticated": True, "access_required": False}
+    assert session_state.json()["authenticated"] is False
+    assert session_state.json()["access_required"] is False
 
-    disabled_login = public_client.post("/api/auth/session", json={"admin_key": ""})
+    disabled_login = public_client.post(
+        "/api/auth/session",
+        json={"email": OPERATOR_EMAIL, "password": OPERATOR_PASSWORD},
+    )
     assert disabled_login.status_code == 200
 
     locked_settings = public_client.get("/api/settings")
@@ -121,12 +136,17 @@ def test_admin_access_can_be_disabled_and_re_enabled(configured_env: Path) -> No
     unlocked_settings = public_client.get("/api/settings")
     assert unlocked_settings.status_code == 200
 
-    disabled_login_after_unlock = public_client.post("/api/auth/session", json={"admin_key": ""})
+    disabled_login_after_unlock = public_client.post(
+        "/api/auth/session",
+        json={"email": OPERATOR_EMAIL, "password": OPERATOR_PASSWORD},
+    )
     assert disabled_login_after_unlock.status_code == 200
     still_unlocked = public_client.get("/api/settings/lock-state")
     assert still_unlocked.status_code == 200
-    assert still_unlocked.json() == {"unlocked": True, "configured": True}
+    # 重新完成一次凭据交换后，系统配置需要重新解锁。
+    assert still_unlocked.json() == {"unlocked": False, "configured": True}
 
+    _unlock_settings(public_client)
     re_enabled = public_client.patch("/api/settings", json={"values": {"admin_access_required": True}})
     assert re_enabled.status_code == 200
     assert get_runtime_settings().admin_access_required is True
@@ -138,7 +158,8 @@ def test_admin_access_can_be_disabled_and_re_enabled(configured_env: Path) -> No
 
     required_session = new_client.get("/api/auth/session")
     assert required_session.status_code == 200
-    assert required_session.json() == {"authenticated": False, "access_required": True}
+    assert required_session.json()["authenticated"] is False
+    assert required_session.json()["access_required"] is True
 
 
 def test_settings_api_requires_secondary_unlock(configured_env: Path) -> None:

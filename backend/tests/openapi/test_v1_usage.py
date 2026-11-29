@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
@@ -77,6 +78,47 @@ def test_usage_reflects_openapi_generations(
     other = client.get("/v1/usage", headers=other_auth_headers)
     assert other.status_code == 200
     assert other.json()["total_requests"] == 0
+
+
+def test_usage_reports_quota_seam(client: TestClient, auth_headers: dict[str, str]) -> None:
+    usage = client.get("/v1/usage", headers=auth_headers)
+
+    assert usage.status_code == 200
+    quota = usage.json()["quota"]
+    assert quota["enforced"] is False
+    assert quota["limit"] is None
+    assert quota["remaining"] is None
+
+
+def test_usage_counts_failed_generations(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    assert_openai_error,
+) -> None:
+    def _boom() -> object:
+        raise RuntimeError("上游炸了：不该出现在对外响应里")
+
+    monkeypatch.setattr(
+        "productflow_backend.infrastructure.image.factory.get_image_provider",
+        _boom,
+    )
+
+    response = client.post(
+        "/v1/images/generations",
+        headers=auth_headers,
+        json={"model": "gpt-image-1", "prompt": "猫"},
+    )
+
+    assert response.status_code == 502
+    assert_openai_error(response.json(), status_code=502, error_type="upstream_error")
+
+    usage = client.get("/v1/usage", headers=auth_headers)
+    payload = usage.json()
+    assert payload["total_requests"] == 1
+    assert payload["total_errors"] == 1
+    assert payload["total_images"] == 0
+    assert payload["by_error_type"]["upstream_error"] == 1
 
 
 def test_usage_requires_api_key(client: TestClient, assert_openai_error) -> None:

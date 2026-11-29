@@ -34,9 +34,51 @@ def _read_image_size(image_bytes: bytes) -> tuple[int, int]:
         return image.size
 
 
+OPERATOR_EMAIL = "operator@example.com"
+OPERATOR_PASSWORD = "operator-password-1"
+OPERATOR_MERCHANT_NAME = "测试商家"
+
+
+def _install_test_limiter(client: TestClient) -> None:
+    """把限流换成进程内替身：测试不依赖本机 Redis，也不会跨用例串额度。"""
+
+    from productflow_backend.application.identity.ratelimit import (
+        InMemoryAttemptLimiter,
+        get_attempt_limiter,
+    )
+
+    app = getattr(client, "app", None)
+    if app is None or get_attempt_limiter in app.dependency_overrides:
+        return
+    limiter = InMemoryAttemptLimiter()
+    app.dependency_overrides[get_attempt_limiter] = lambda: limiter
+
+
 def _login(client: TestClient) -> None:
-    login = client.post("/api/auth/session", json={"admin_key": "super-secret-admin-key"})
-    assert login.status_code == 200
+    """以部署管理员身份登录（账号制）。
+
+    首次调用会走引导初始化；实例里已经有 operator 时改为邮箱密码登录。
+    """
+
+    _install_test_limiter(client)
+
+    bootstrap = client.post(
+        "/api/auth/bootstrap",
+        json={
+            "admin_key": "super-secret-admin-key",
+            "email": OPERATOR_EMAIL,
+            "password": OPERATOR_PASSWORD,
+            "merchant_name": OPERATOR_MERCHANT_NAME,
+        },
+    )
+    if bootstrap.status_code == 409:
+        login = client.post(
+            "/api/auth/session",
+            json={"email": OPERATOR_EMAIL, "password": OPERATOR_PASSWORD},
+        )
+        assert login.status_code == 200, f"login failed: {login.status_code}: {login.text}"
+    else:
+        assert bootstrap.status_code == 200, f"bootstrap failed: {bootstrap.status_code}: {bootstrap.text}"
     assert "session" in client.cookies, "login did not persist session cookie"
     state = client.get("/api/auth/session")
     assert state.status_code == 200, f"session state failed after login: {state.status_code}: {state.text}"

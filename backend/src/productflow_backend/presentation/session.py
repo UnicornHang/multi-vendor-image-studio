@@ -50,7 +50,11 @@ def read_session_id(request: Request) -> str | None:
 
 
 def bind_session_id(request: Request, session_id: str) -> None:
-    """把会话 id 写进签名 Cookie；先清掉旧载荷，避免残留身份字段。"""
+    """把会话 id 写进签名 Cookie，并清空旧载荷。
+
+    清空是有意为之：``settings_unlocked`` 这类应用状态属于「上一次解锁」，
+    重新完成一次凭据交换就应该重新要求解锁，不能顺手继承。
+    """
 
     request.session.clear()
     request.session[SESSION_ID_KEY] = session_id
