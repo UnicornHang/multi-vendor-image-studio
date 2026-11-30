@@ -116,7 +116,11 @@ def _principal_dependency(*scopes: str):
 # --------------------------------------------------------------------------- #
 
 
-@router.post("/images/generations", response_model=ImageGenerationResponse)
+@router.post(
+    "/images/generations",
+    response_model=ImageGenerationResponse,
+    response_model_exclude_none=True,
+)
 @openai_errors
 def create_image_generation(
     payload: ImageGenerationRequest,

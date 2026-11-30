@@ -84,11 +84,29 @@
 
 ## 证据
 
-- 命令 / 日期 / 结果：待填
+- 命令 / 日期 / 结果（2026-11-30）：
+  - `cd backend && python -m pytest -p no:randomly -q` → **519 passed, 0 failed**
+  - `cd backend && python -m ruff check src/ tests/ alembic/` → **All checks passed**
+  - `python scripts/check_docs.py` → 通过
+  - `pnpm --dir agent-service run check-contract-artifacts` → 无漂移
+  - `pnpm --dir web test:run` → **114 文件 / 781 测试通过**
+  - `docker compose build` → 四个镜像全部构建通过
+  - `docker compose up -d --wait` → postgres / redis / backend / worker / web 全部 healthy，migrate 正常退出
+  - `python scripts/smoke_api.py` → **25/25 通过**（真实 HTTP：bootstrap、邮箱密码登录、会话状态、账号资料、商品创建与上传、历史、图片会话提交、异步生图到终态、缩略图、队列总览、运行时设置、API Key 签发、`/v1/models`（无 Key 401 / 有 Key 200）、`/v1/providers`（不泄密）、`/v1/usage`、`/v1/images/generations` 成功与错误信封）
+  - 迁移 `20261129_0030` 在真实 PostgreSQL 上跑通，7 张新表的 CHECK 约束、复合主键、CASCADE 外键、唯一索引均实测落库
 - 基线 commit / run_id / artifact（适用时）：P0 提交 `5829dd4`
 - 交付定位：随本任务提交
-- 审核者 / 结论（自审须注明）：待填
-- Issue 结果 / 业务门槛结果 / 剩余缺口：待填
+- 审核者 / 结论（自审须注明）：主代理自审
+- Issue 结果 / 业务门槛结果 / 剩余缺口：
+  - Issue 结果：P1 完成
+  - 业务门槛结果：九厂商适配层等价移植并接入工厂；账号制认证与商家/成员模型落地；`/v1` 开放协议面可用且与浏览器会话隔离
+  - 剩余缺口（后续阶段）：
+    - P2：schema-v3 图引擎、Node Catalog、12 个 Graph Command op、ChangeSet
+    - P3：三层素材 + 全局素材库 + 配方 + 交付模板 + 局部修 + 视觉方案
+    - P4：图片会话对齐 + Agent internal 56 条路由
+    - P5：额度账本五表（本期 `/v1` 只留接缝，`/v1/usage` 基于 durable 生成记录派生）、Operator 跨商后台、评测体系、release N→N+1 合同、独立 dispatcher 进程
+    - P6：241 条封印路由 drift 回归与 1:1 对齐验收
+    - 多厂商同名模型的「同模型多渠道 / 渠道故障转移」需要渠道表（归档 JS 的 `channels.json` 语义），本期只有一条 image 绑定
 
 ### 适配层移植的等价性比对（2026-11-29）
 
@@ -108,4 +126,8 @@
 
 1. **能力矩阵的 quality / response_format 返回取值而非文案**。归档 JS 的 `registry.js` 用 `q[1]` / `r[1]`，而选项数组约定是 `[取值, 文案]`。实测 Node 输出 `siliconflow` 的 `caps.quality` 为 `["low","medium","high","standard（DALL·E 3）","hd（DALL·E 3）"]`，其中 `"standard（DALL·E 3）"` 是文案；归档 `/v1` 端点用 `caps.quality.includes(body.quality)` 校验，因此 `quality="standard"` 会被误拒。Python 移植改用 `option[0]`，与同函数的 `negative_mode` 用法一致，也与 `agent.js` 的约束渲染一致。这修掉了归档实现的一个潜在缺陷。
 2. **畸形响应不抛异常**。归档 JS 抛 `TypeError`（例如 `data` 不是数组），Python 返回空列表，保持「输出一律是 `[{src, type}]`」的契约。
+
+### 工厂集成补上的归档缺口
+
+归档 JavaScript 版把厂商返回的直链交给浏览器，**没有** SSRF 防护。Python 集成层补上：协议白名单 → 主机名黑名单 → 字面 IP 检查 → DNS 解析后逐个 IP 复验（私网 / 回环 / 链路本地 / 保留段 / 组播 / 未指定一律拒绝，IPv4-mapped IPv6 解包）→ 解析为空即失败关闭；重定向不自动跟随（逐跳复验，最多 3 跳）；下载流式读取并限制 20MB。
 

@@ -36,8 +36,9 @@ def test_generation_succeeds_with_mock_provider(client: TestClient, auth_headers
 
     assert len(payload["data"]) == 1
     item = payload["data"][0]
+    # OpenAI 形状：data 项只带 url 或 b64_json 其中之一，不同时出现另一个的 null。
     assert "b64_json" in item
-    assert item["url"] is None
+    assert "url" not in item
     raw = base64.b64decode(item["b64_json"])
     assert raw.startswith(b"\x89PNG")
 

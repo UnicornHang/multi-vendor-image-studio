@@ -35,7 +35,7 @@ import json
 import logging
 import threading
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import inspect, select, text
@@ -129,6 +129,24 @@ def _merchant_of_key(key: str) -> str:
 
 def _today() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%d")
+
+
+def _prune_old_days(session: Session, merchant_id: str, current_day: str) -> None:
+    """删除该商家超出保留期的历史日行。
+
+    保留期与归档 JS 版的 ``MAX_DAYS`` 一致（``USAGE_MAX_DAYS``）。按行键的日期段判断，
+    并二次校验商家段：``LIKE`` 里的通配符不该让别的商家的行被算进来。
+    """
+
+    cutoff = (datetime.now(UTC) - timedelta(days=USAGE_MAX_DAYS)).strftime("%Y-%m-%d")
+    pattern = f"{USAGE_KEY_PREFIX}:{merchant_id}:%"
+    for row in session.scalars(select(AppSetting).where(AppSetting.key.like(pattern))).all():
+        if _merchant_of_key(row.key) != merchant_id:
+            continue
+        day = str(row.key).rsplit(":", 1)[-1]
+        if len(day) != 10 or day == current_day or day >= cutoff:
+            continue
+        session.delete(row)
 
 
 def record_usage(

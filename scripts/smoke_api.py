@@ -27,6 +27,7 @@ class Client:
     def __init__(self, base: str) -> None:
         self.base = base.rstrip("/")
         self.cookie = ""
+        self.api_key = ""
 
     def request(
         self,
@@ -44,6 +45,8 @@ class Client:
             request.add_header("Content-Type", content_type)
         if self.cookie:
             request.add_header("Cookie", self.cookie)
+        if self.api_key:
+            request.add_header("Authorization", f"Bearer {self.api_key}")
         try:
             with urllib.request.urlopen(request, timeout=30) as response:
                 payload = response.read()
@@ -110,6 +113,9 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", default="http://127.0.0.1:29280")
     parser.add_argument("--admin-key", default="local-dev-admin-key-change-me-please")
+    parser.add_argument("--email", default="smoke-operator@example.com")
+    parser.add_argument("--password", default="smoke-operator-password-1")
+    parser.add_argument("--merchant-name", default="冒烟测试商家")
     args = parser.parse_args()
 
     client = Client(args.base)
@@ -124,12 +130,39 @@ def main() -> int:
     status, payload = client.request("GET", "/api/auth/session")
     record("GET /api/auth/session (anonymous)", status == 200 and isinstance(payload, dict), str(payload))
 
-    status, payload = client.request("POST", "/api/auth/session", body={"admin_key": args.admin_key})
-    record("POST /api/auth/session (login)", status == 200 and bool(client.cookie), str(payload))
+    # 引导：部署管理员 + 开发商家。已存在时返回 409，改走邮箱密码登录。
+    status, payload = client.request(
+        "POST",
+        "/api/auth/bootstrap",
+        body={
+            "admin_key": args.admin_key,
+            "email": args.email,
+            "password": args.password,
+            "merchant_name": args.merchant_name,
+        },
+    )
+    record(
+        "POST /api/auth/bootstrap",
+        status in (201, 200, 409),
+        f"status={status} {str(payload)[:100]}",
+    )
+
+    status, payload = client.request("POST", "/api/auth/session", body={"email": args.email, "password": args.password})
+    record("POST /api/auth/session (login)", status == 200 and bool(client.cookie), str(payload)[:100])
 
     status, payload = client.request("GET", "/api/auth/session")
     authenticated = isinstance(payload, dict) and payload.get("authenticated") is True
-    record("GET /api/auth/session (authenticated)", status == 200 and authenticated, str(payload))
+    record("GET /api/auth/session (authenticated)", status == 200 and authenticated, str(payload)[:160])
+
+    status, payload = client.request("GET", "/api/account")
+    profile_ok = isinstance(payload, dict) and "user" in payload and "preferences" in payload
+    record("GET /api/account", status == 200 and profile_ok, str(payload)[:120])
+
+    merchant_id = ""
+    if isinstance(payload, dict):
+        merchant = payload.get("merchant") or {}
+        merchant_id = str(merchant.get("id") or "")
+    record("session carries a merchant", bool(merchant_id), merchant_id)
 
     status, payload = client.request("GET", "/api/products")
     record("GET /api/products", status == 200 and isinstance(payload, (list, dict)), str(payload)[:120])
@@ -188,6 +221,66 @@ def main() -> int:
 
     status, payload = client.request("GET", "/api/settings/runtime")
     record("GET /api/settings/runtime", status in (200, 401, 403), str(payload)[:120])
+
+    # ---- 开放 API（/v1） ----
+    api_key = ""
+    if merchant_id:
+        status, payload = client.request(
+            "POST",
+            "/api/openapi-keys",
+            body={
+                "merchant_id": merchant_id,
+                "name": "smoke key",
+                "scopes": ["images:generate", "models:read", "providers:read", "usage:read"],
+            },
+        )
+        api_key = str(payload.get("key") or "") if isinstance(payload, dict) else ""
+        record("POST /api/openapi-keys", status == 201 and bool(api_key), str(payload)[:120])
+
+    status, payload = client.request("GET", "/v1/models")
+    record("GET /v1/models without key", status == 401, str(payload)[:120])
+
+    if api_key:
+        v1 = Client(args.base)
+        v1.api_key = api_key
+
+        status, payload = v1.request("GET", "/v1/models")
+        entries = payload.get("data") if isinstance(payload, dict) else None
+        record("GET /v1/models", status == 200 and isinstance(entries, list), str(payload)[:120])
+
+        model_id = ""
+        if isinstance(entries, list) and entries:
+            model_id = str(entries[0].get("id") or "")
+        record("model registry exposes a model", bool(model_id), model_id)
+
+        status, payload = v1.request("GET", "/v1/providers")
+        providers = payload.get("data") if isinstance(payload, dict) else None
+        leaked = "api_key" in json.dumps(payload, ensure_ascii=False) if payload else False
+        record(
+            "GET /v1/providers (no secret leak)",
+            status == 200 and isinstance(providers, list) and not leaked,
+            str(payload)[:120],
+        )
+
+        status, payload = v1.request("GET", "/v1/usage")
+        usage_ok = isinstance(payload, dict) and payload.get("merchant_id") == merchant_id
+        record("GET /v1/usage", status == 200 and usage_ok, str(payload)[:120])
+
+        status, payload = v1.request(
+            "POST",
+            "/v1/images/generations",
+            body={"model": model_id, "prompt": "a plain grey product photo", "n": 1},
+        )
+        images = payload.get("data") if isinstance(payload, dict) else None
+        record(
+            "POST /v1/images/generations",
+            status == 200 and isinstance(images, list) and len(images) >= 1,
+            str(payload)[:160],
+        )
+
+        status, payload = v1.request("POST", "/v1/images/generations", body={"prompt": "missing model"})
+        error_shape = isinstance(payload, dict) and "error" in payload
+        record("POST /v1/images/generations error envelope", status == 400 and error_shape, str(payload)[:120])
 
     width = max(len(name) for _, name, _ in checks)
     failures = 0
