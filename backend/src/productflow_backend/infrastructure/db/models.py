@@ -577,3 +577,6 @@ class ImageGalleryEntry(Base):
 # identity_models 依赖本模块的 Base/TimestampMixin，末尾导入可避免循环导入死锁。
 from productflow_backend.infrastructure.db import identity_models  # noqa: E402,F401
 
+# schema-v3 图引擎表模型同样在末尾导入，使 11 张图表进入 Base.metadata。
+from productflow_backend.infrastructure.db import graph_models  # noqa: E402,F401
+
