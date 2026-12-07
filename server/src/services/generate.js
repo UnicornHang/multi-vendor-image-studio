@@ -27,7 +27,8 @@ export async function runGeneration({
   negative = "",
   negativeMode = "off",
   ref = null,
-  signal = null,
+  inlineImages = /** @type {{mimeType:string,data:string}[]} */ ([]),
+  signal = /** @type {AbortSignal|null} */ (null),
   timeoutMs = GENERATE_TIMEOUT_MS,
   usageMeta = {}
 }) {
@@ -67,6 +68,8 @@ export async function runGeneration({
     { config, prompt: finalPrompt, negative, negativeMode, ref },
     mode
   );
+
+  if (inlineImages.length) ctx.inlineImages = inlineImages;
 
   let payload;
   try {

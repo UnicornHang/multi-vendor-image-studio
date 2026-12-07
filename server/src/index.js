@@ -4,6 +4,7 @@ import { HOST, PORT, REPO_ROOT } from "./config.js";
 import { createApp } from "./app.js";
 
 const app = createApp();
+app.locals.workspace.start();
 
 app.listen(PORT, HOST, () => {
   console.log(`[server] http://${HOST}:${PORT}`);

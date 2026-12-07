@@ -8,12 +8,26 @@
   "scripts": {
     "dev": "node scripts/dev-server.js",
     "start": "node src/index.js",
-    "test": "node --test"
+    "test": "node --test test/*.test.js",
+    "typecheck": "tsc -p tsconfig.json",
+    "build": "npm run typecheck",
+    "db:migrate": "node scripts/migrate.js",
+    "test:workspace": "node --test test/workspace.integration.js"
   },
   "dependencies": {
-    "express": "^4.21.2"
+    "bcryptjs": "^3.0.3",
+    "express": "^4.21.2",
+    "multi-vendor-image-studio": "file:..",
+    "pg": "^8.23.1",
+    "sharp": "^0.35.5"
   },
   "engines": {
-    "node": ">=18.17"
+    "node": ">=22.19.0"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.25",
+    "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
+    "typescript": "^7.0.2"
   }
 }

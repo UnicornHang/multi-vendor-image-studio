@@ -9,9 +9,10 @@ import proxyRouter from "./routes/proxy.js";
 import v1Router from "./routes/v1.js";
 import discoverRouter from "./routes/discover.js";
 import agentRouter from "./routes/agent.js";
+import { createWorkspace } from "./workspace/router.ts";
 
 /** Express 应用（与监听端口解耦，方便测试直接 listen(0)） */
-export function createApp() {
+export function createApp(options = {}) {
   const app = express();
   app.disable("x-powered-by");
 
@@ -25,14 +26,18 @@ export function createApp() {
       res.setHeader("Access-Control-Allow-Origin", origin);
       res.setHeader("Vary", "Origin");
     }
-    res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, x-goog-api-key, api-key, x-upstream-base");
-    if (req.method === "OPTIONS") return res.status(204).end();
+    if (req.method === "OPTIONS" && !/^\/api\/(workspace|auth)(\/|$)/.test(req.path)) return res.status(204).end();
     next();
   });
 
   /* 参考图以 base64 整张上传，放宽 body 限制 */
   app.use(express.json({ limit: "32mb" }));
+
+  const workspace = createWorkspace(options.workspace);
+  app.locals.workspace = workspace;
+  app.use("/api", workspace.router);
 
   /* ---------- 扩展接口 ---------- */
   app.get("/api/health", (req, res) => {

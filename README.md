@@ -1,6 +1,6 @@
 # Image Studio · 多厂商图像生成工作台
 
-**Vue 3 前端 + Node(Express) 后端**。通过内置的通用适配层对接多家图像生成厂商。
+**Vue 3 前端 + Node(Express) 后端**。通过内置的通用适配层对接多家图像生成厂商。ProductFlow 功能按批迁入；新增模块使用 TypeScript 和 PostgreSQL，进度及验收记录见 [迁移记录](docs/ProductFlow迁移记录.md)。
 
 ```
 multi-vendor-image-studio/
@@ -35,8 +35,8 @@ multi-vendor-image-studio/
 | 层 | 选型 |
 | --- | --- |
 | 前端 | Vue 3（`<script setup>`）+ Vite 6 + **Element Plus 2.14**（暗色主题，CSS 变量按本站配色覆盖）+ `@element-plus/icons-vue` |
-| 后端 | Node 18+ / Express 4（ESM），原生 `fetch` 转发上游，无其他运行时依赖 |
-| 存储 | 历史记录与用量统计落在 `server/data/*.json`；前端配置存在浏览器 localStorage |
+| 后端 | Node **22.19+** / Express 4（ESM）；新增模块使用可由 Node 直接执行的 TypeScript |
+| 存储 | 商品工作台使用 PostgreSQL 与独立媒体目录；原有历史与用量仍在 `server/data/*.json`，原有前端配置仍使用 localStorage |
 
 组件库说明：
 
@@ -52,6 +52,32 @@ multi-vendor-image-studio/
 npm run install:all     # 安装 server / web 依赖
 npm run dev             # 同时启动后端(8787) 与前端(5173)
 ```
+
+### 商品工作台
+
+已安装 PostgreSQL 工具时，在仓库根目录执行：
+
+```bash
+npm run workspace:setup
+npm run dev
+```
+
+`workspace:setup` 创建本项目独立的、只监听本机且使用密码认证的 PostgreSQL 集群，完成数据库迁移，并把随机连接密码和初始化密钥写入被 Git 忽略的 `server/.env`。它不会连接或修改 ProductFlow 的开发库。工具不在 PATH 时，设置 `STUDIO_PG_BIN` 为包含 `initdb`、`pg_ctl` 和 `psql` 的目录。
+
+打开左侧「商品工作台」，使用 `server/.env` 中的 `STUDIO_BOOTSTRAP_KEY` 初始化自己的账号，之后使用邮箱和密码登录。可创建和编辑商品、使用全局素材库、上传和下载图片。选择「打开连续生图」可保留多轮候选、基于已有图片继续生成，并把结果加入商品图库。连续生图使用服务端 Gemini 或 OpenAI 兼容渠道配置。已有工作台执行 `npm run db:migrate` 后可使用新入口。本批的商家隔离覆盖新增工作台接口；原有生图功能仍按本机工具模式运行。
+
+选中商品后，点击「打开手动画布 → 创建空画布」即可添加节点、绑定商品图片、连线和分组。编辑历史随商品保存在 PostgreSQL 中，刷新后仍可撤销或重做。
+
+数据库停止后运行 `npm run workspace:start`，需要停止时运行 `npm run workspace:stop`；停止保留数据。也可以在 `server/.env` 自行设置独立的 `STUDIO_DATABASE_URL` 和至少 16 位的 `STUDIO_BOOTSTRAP_KEY`，然后执行 `npm run db:migrate`。已配置外部数据库时，本地 setup 不会覆盖它。
+
+复验命令：
+
+```bash
+npm run verify              # 原有前后端测试、两端类型检查、生产构建
+npm run verify:workspace    # 临时 PostgreSQL 接口验收 + 桌面/手机浏览器验收
+```
+
+首次浏览器验收前执行 `node web/node_modules/@playwright/test/cli.js install chromium`。验收脚本自动建立隔离测试集群，不使用 `server/.env` 的开发数据库；成功时停止并清理测试集群，失败时停止集群并保留日志。浏览器截图与失败 trace 在被 Git 忽略的 `web/test-results/workspace/`。
 
 打开 <http://localhost:5173>。也可以分开启动：
 

@@ -13,6 +13,7 @@ import { useAgent } from "./composables/useAgent.js";
 import AdapterCard from "./components/AdapterCard.vue";
 import AgentCard from "./components/agent/AgentCard.vue";
 import AgentPanel from "./components/agent/AgentPanel.vue";
+import WorkspacePage from "./workspace/WorkspacePage.vue";
 import ProcessCard from "./components/ProcessCard.vue";
 import ResultCard from "./components/ResultCard.vue";
 import BaseGenCard from "./components/BaseGenCard.vue";
@@ -28,6 +29,7 @@ const narrow = ref(typeof window !== "undefined" && window.innerWidth < 960);
 const menuMode = computed(() => (narrow.value ? "horizontal" : "vertical"));
 
 const menu = [
+  { key: "workspace", label: "商品工作台", icon: Files, comp: WorkspacePage },
   { key: "adapter", label: "适配器", icon: Connection, comp: AdapterCard },
   { key: "agent", label: "Agent 配置", icon: MagicStick, comp: AgentCard },
   { key: "history", label: "历史记录", icon: Files, comp: HistoryCard },
@@ -38,6 +40,7 @@ const menu = [
 const current = computed(() => menu.find((m) => m.key === active.value) || menu[0]);
 const currentTitle = computed(() => current.value.label);
 const currentDesc = computed(() => {
+  if (active.value === "workspace") return "商品资料 · 参考图 · 图片保存与下载";
   if (active.value === "adapter") return "厂商 · 模式 · 端点 · 鉴权 · 模型";
   if (active.value === "agent") return "Agent 大脑 · 连通性检测 · 角色库 · 画风预设";
   if (active.value === "history") return "服务端留档的生成记录";

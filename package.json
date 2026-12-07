@@ -9,11 +9,18 @@
     "dev": "node scripts/dev.js",
     "dev:server": "npm run dev --prefix server",
     "dev:web": "npm run dev --prefix web",
-    "build": "npm run build --prefix web",
+    "build": "npm run build --prefix server && npm run build --prefix web",
     "start": "npm run start --prefix server",
-    "test": "npm test --prefix server"
+    "test": "npm test --prefix server && npm test --prefix web",
+    "db:migrate": "npm run db:migrate --prefix server",
+    "test:workspace": "npm run test:workspace --prefix server",
+    "verify": "npm test && npm run build",
+    "verify:workspace": "node scripts/verify-workspace.js",
+    "workspace:setup": "node scripts/workspace-db.js setup",
+    "workspace:start": "node scripts/workspace-db.js start",
+    "workspace:stop": "node scripts/workspace-db.js stop"
   },
   "engines": {
-    "node": ">=18.17"
+    "node": ">=22.19.0"
   }
 }

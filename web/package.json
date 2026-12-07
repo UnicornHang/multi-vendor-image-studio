@@ -6,17 +6,23 @@
   "description": "多厂商图像生成工作台 · Vue 3 前端",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "npm run typecheck && vite build",
     "preview": "vite preview",
-    "test": "node --test"
+    "test": "node --test test/*.test.js",
+    "typecheck": "vue-tsc --noEmit -p tsconfig.json",
+    "test:e2e:workspace": "playwright test --config playwright.workspace.config.ts"
   },
   "dependencies": {
     "@element-plus/icons-vue": "^2.3.2",
     "element-plus": "^2.14.8",
+    "multi-vendor-image-studio": "file:..",
     "vue": "^3.5.13"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.1",
     "@vitejs/plugin-vue": "^5.2.1",
-    "vite": "^6.0.7"
+    "typescript": "^6.0.3",
+    "vite": "^6.0.7",
+    "vue-tsc": "^3.3.14"
   }
 }

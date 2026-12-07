@@ -9,3 +9,5 @@ server/channels.json
 .DS_Store
 .vscode/
 .idea/
+web/test-results/
+web/playwright-report/

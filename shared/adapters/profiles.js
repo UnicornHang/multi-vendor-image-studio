@@ -468,7 +468,8 @@ export const PROFILES = {
       build(ctx) {
         const gc = { responseModalities: ["IMAGE"] };
         if (ctx.aspect) gc.imageConfig = { aspectRatio: ctx.aspect };
-        return { contents: [{ role: "user", parts: [{ text: ctx.prompt }] }], generationConfig: gc };
+        const parts = [{ text: ctx.prompt }, ...(ctx.inlineImages || []).map(inlineData => ({ inlineData }))];
+        return { contents: [{ role: "user", parts }], generationConfig: gc };
       },
       extract(json) {
         const out = [];
